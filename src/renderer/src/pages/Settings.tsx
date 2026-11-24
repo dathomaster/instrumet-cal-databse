@@ -58,6 +58,15 @@ export function Settings() {
               <dt>Changes waiting to upload</dt><dd data-testid="pending-count">{pending}</dd>
               <dt>App version</dt><dd>{config.appVersion}</dd>
             </dl>
+            {status.dataFlowStatus.uploadError && (
+              <p className="flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="upload-error">
+                <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                <span>
+                  Uploads are being retried automatically: {status.dataFlowStatus.uploadError.message}.
+                  If this stays here while you’re online, your changes are safe on this computer, but contact your admin.
+                </span>
+              </p>
+            )}
             <p className="text-xs text-slate-500">Everything you enter is saved on this computer first. Changes upload automatically whenever you are online, and edits by other technicians appear here within seconds.</p>
           </div>
         </Card>

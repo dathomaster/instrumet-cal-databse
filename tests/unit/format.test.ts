@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { addDays, dateOnly, daysUntil, dueState, newCertificateNumber, num } from '@/lib/format'
+import { addDays, dateOnly, daysUntil, dueState, newCertificateNumber, num, standardValidOn } from '@/lib/format'
 
 describe('dates', () => {
   beforeEach(() => vi.useFakeTimers())
@@ -55,5 +55,20 @@ describe('certificate numbers', () => {
     const many = new Set(Array.from({ length: 500 }, () => newCertificateNumber()))
     for (const c of many) expect(c).toMatch(/^CAL-\d{8}-[0-9A-Z]{4}$/)
     expect(many.size).toBeGreaterThan(495)
+  })
+})
+
+describe('standardValidOn', () => {
+  it('is valid when the standard is due on or after the calibration date', () => {
+    expect(standardValidOn('2026-12-31', '2026-12-05')).toBe(true)
+    expect(standardValidOn('2026-12-05', '2026-12-05')).toBe(true)
+    expect(standardValidOn('2026-12-05 00:00:00.000Z', '2026-12-05T15:00:00Z')).toBe(true)
+  })
+  it('is expired when the standard was due before the calibration date', () => {
+    expect(standardValidOn('2026-12-04', '2026-12-05')).toBe(false)
+  })
+  it('treats a missing due date as valid', () => {
+    expect(standardValidOn(null, '2026-12-05')).toBe(true)
+    expect(standardValidOn('', '2026-12-05')).toBe(true)
   })
 })

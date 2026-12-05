@@ -2,6 +2,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { ChevronLeft, Download, Printer } from 'lucide-react'
 import { useRows } from '@/lib/useRows'
 import { Button } from '@/components/ui'
+import { AutoTextarea } from '@/components/AutoInput'
 import { desktop } from '@/lib/desktop'
 import { fmtDate, joinNonEmpty } from '@/lib/format'
 import { typeLabel } from '@/lib/sheets'
@@ -86,7 +87,12 @@ export function ServiceReport() {
         </table>
 
         <h3 className="mb-1 mt-6 text-xs font-semibold uppercase tracking-wide text-slate-500">Maintenance performed / concerns</h3>
-        <p className="min-h-16 whitespace-pre-wrap" data-testid="report-notes">{v.notes || 'None noted.'}</p>
+        <AutoTextarea
+          table="visits" rowId={id} field="notes" value={v.notes} rows={5}
+          placeholder="Type maintenance performed, concerns and recommendations. Saves automatically."
+          aria-label="Service report notes" className="w-full print:hidden"
+        />
+        <p className="hidden min-h-16 whitespace-pre-wrap print:block" data-testid="report-notes">{v.notes || 'None noted.'}</p>
 
         <div className="mt-12 grid grid-cols-2 gap-12">
           <div className="border-t border-slate-400 pt-1 text-xs text-slate-500">Technician: {v.technician_name}</div>

@@ -1,10 +1,9 @@
 import { memo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { CalendarCheck, Pencil, Plus, Wrench } from 'lucide-react'
+import { CalendarCheck, Mail, MapPin, Pencil, Phone, Plus, User, Wrench } from 'lucide-react'
 import { useRows } from '@/lib/useRows'
-import { Badge, Button, Card, CardHeader, DetailGrid, EmptyState, PageHeader, td, th } from '@/components/ui'
+import { Badge, Button, Card, CardHeader, EmptyState, PageHeader, td, th } from '@/components/ui'
 import { BackLink } from '@/components/BackLink'
-import { ConfirmDelete } from '@/components/ConfirmDelete'
 import { CustomerForm, EquipmentForm } from '@/components/forms'
 import { NewVisitButton } from '@/components/NewVisit'
 import { DueBadge } from '@/components/DueBadge'
@@ -42,24 +41,29 @@ export function CustomerDetail() {
         subtitle={joinNonEmpty([c.city, c.state, c.location])}
         actions={
           <>
-            <ConfirmDelete what="customer" detail={`This also deletes their ${visits.length} visit(s), ${equipment.length} equipment record(s) and all calibrations.`} onConfirm={async () => { await deleteCustomer(id); nav('/customers') }} />
             <Button variant="secondary" onClick={() => setEditing(true)}><Pencil size={15} />Edit</Button>
-            <NewVisitButton customerId={id} />
           </>
         }
       />
       <Card className="mb-6">
-        <CardHeader title="Customer details" subtitle={`Updated ${fmtDate(c.updated_at)}`} />
-        <DetailGrid
-          items={[
-            ['Street', c.address_line1],
-            ['City / State / ZIP', joinNonEmpty([c.city, joinNonEmpty([c.state, c.postal_code], ' ')])],
-            ['Specific location', c.location || 'Test Lab'],
-            ['Contact name', c.contact_name],
-            ['Contact phone', c.phone],
-            ['Contact email', c.email]
-          ]}
-        />
+        <div className="grid grid-cols-2 divide-x divide-slate-100">
+          <section className="p-5">
+            <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-900"><MapPin size={16} className="text-brand-600" />Location</h3>
+            <div className="space-y-0.5 text-sm text-slate-600">
+              <div className="font-medium text-slate-900">{c.location || 'Test Lab'}</div>
+              {c.address_line1 && <div>{c.address_line1}</div>}
+              <div>{joinNonEmpty([c.city, joinNonEmpty([c.state, c.postal_code], ' ')])}</div>
+            </div>
+          </section>
+          <section className="p-5">
+            <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-900"><User size={16} className="text-brand-600" />Contact</h3>
+            <div className="space-y-1 text-sm text-slate-600">
+              <div className="font-medium text-slate-900">{c.contact_name || '—'}</div>
+              {c.phone && <div className="flex items-center gap-2"><Phone size={13} className="text-slate-400" />{c.phone}</div>}
+              {c.email && <div className="flex items-center gap-2"><Mail size={13} className="text-slate-400" />{c.email}</div>}
+            </div>
+          </section>
+        </div>
         {c.notes && <p className="whitespace-pre-wrap border-t border-slate-100 px-5 py-4 text-sm text-slate-600">{c.notes}</p>}
       </Card>
 
@@ -86,7 +90,7 @@ export function CustomerDetail() {
           </table>
         )}
       </Card>
-      <CustomerForm open={editing} onClose={() => setEditing(false)} customer={c} />
+      <CustomerForm open={editing} onClose={() => setEditing(false)} customer={c} deleteDetail={`Also deletes ${visits.length} visit(s), ${equipment.length} equipment and all calibrations.`} onDelete={async () => { await deleteCustomer(id); nav('/customers') }} />
       <EquipmentForm open={addingEq} onClose={() => setAddingEq(false)} customerId={id} onCreated={(eid) => nav(`/equipment/${eid}`)} />
     </>
   )

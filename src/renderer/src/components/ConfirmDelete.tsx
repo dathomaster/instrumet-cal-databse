@@ -1,12 +1,11 @@
 import { useState } from 'react'
-import { Trash2 } from 'lucide-react'
 import { Button, Modal } from './ui'
 
 export function ConfirmDelete({ what, detail, onConfirm }: { what: string; detail?: string; onConfirm: () => Promise<void> }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button variant="danger" onClick={() => setOpen(true)}><Trash2 size={15} />Delete</Button>
+      <button type="button" className="text-sm text-slate-400 hover:text-red-600" onClick={() => setOpen(true)}>Delete this {what}…</button>
       <Modal
         open={open}
         onClose={() => setOpen(false)}

@@ -12,6 +12,8 @@ import { useAuth } from '@/lib/auth'
 import { useMe, usePendingUploads } from '@/lib/hooks'
 import { deleteRow, updateRow } from '@/lib/data'
 import { db } from '@/powersync/db'
+import { setPref, usePref } from '@/lib/prefs'
+import { Segmented } from '@/components/Segmented'
 import type { OrgMember, UploadError } from '@/powersync/AppSchema'
 
 export function Settings() {
@@ -70,6 +72,8 @@ export function Settings() {
             <p className="text-xs text-slate-500">Everything you enter is saved on this computer first. Changes upload automatically whenever you are online, and edits by other technicians appear here within seconds.</p>
           </div>
         </Card>
+
+        <LayoutCard />
 
         <Card>
           <CardHeader title="Sign out" />
@@ -160,3 +164,24 @@ const MemberRow = memo(function MemberRow({ m, isAdmin, currentUserId }: { m: Or
     </tr>
   )
 })
+
+/** Per-computer display choice for the calibration page. */
+function LayoutCard() {
+  const layout = usePref('calibrationLayout')
+  return (
+    <Card>
+      <CardHeader title="Calibration layout" subtitle="Saved on this computer only" />
+      <div className="space-y-3 p-5 text-sm text-slate-600">
+        <Segmented
+          label="Calibration layout"
+          value={layout}
+          onChange={(v) => setPref('calibrationLayout', v)}
+          options={[{ value: 'page', label: 'One page' }, { value: 'steps', label: 'Step by step' }]}
+        />
+        <p>{layout === 'steps'
+          ? 'Calibrations show one part at a time (Conditions, Readings, Standards, Remarks, Review) with Back and Next.'
+          : 'Calibrations show every part on one scrolling page.'}</p>
+      </div>
+    </Card>
+  )
+}

@@ -5,7 +5,7 @@ import { Button } from '@/components/ui'
 import { desktop } from '@/lib/desktop'
 import { fmtDate, joinNonEmpty, num } from '@/lib/format'
 import { sectionsOf, type StandardSnapshot } from '@/lib/calibrationActions'
-import { DEFAULT_TOLERANCE_PCT, evaluateRow, fmtNum, fmtPct, typeLabel, withinTolerance } from '@/lib/sheets'
+import { DEFAULT_TOLERANCE_PCT, PROCEDURE, evaluateRow, fmtNum, fmtPct, typeLabel, withinTolerance } from '@/lib/sheets'
 import type { Calibration, CalibrationPoint, Customer, Equipment, ReferenceStandard, Visit } from '@/powersync/AppSchema'
 
 const pf = (ok: boolean | null) => (ok === null ? '' : ok ? 'Pass' : 'Fail')
@@ -22,20 +22,19 @@ export function Certificate() {
   const { data: visits } = useRows<Visit>('SELECT * FROM visits WHERE id = ?', [cal?.visit_id ?? ''])
   const { data: orgs } = useRows<{ name: string }>('SELECT name FROM organizations WHERE id = ?', [cal?.org_id ?? ''])
   const { data: points } = useRows<CalibrationPoint & { id: string }>('SELECT * FROM calibration_points WHERE calibration_id = ? ORDER BY section, seq', [id])
-  const { data: allStd } = useRows<ReferenceStandard & { id: string }>('SELECT * FROM reference_standards')
+  const { data: allStd } = useRows<ReferenceStandard & { id: string }>('SELECT * FROM reference_standards ORDER BY name COLLATE NOCASE')
   if (!cal || !eq) return null
   const cust = custs[0]
   const visit = visits[0]
   const frame = frames[0]
   const tol = num(cal.tolerance_pct) ?? DEFAULT_TOLERANCE_PCT
-  const usedIds: string[] = (() => { try { return JSON.parse(cal.standards_used || '[]') } catch { return [] } })()
   // Completed calibrations show the standards as they were at completion (traceability)
   const snapshot: StandardSnapshot[] | null = (() => {
     if (cal.status !== 'completed' || !cal.standards_snapshot) return null
     try { return JSON.parse(cal.standards_snapshot) } catch { return null }
   })()
   const used: { id: string; name: string | null; serial_number: string | null; certificate_number: string | null; due_at: string | null }[] =
-    snapshot ?? allStd.filter((s) => usedIds.includes(s.id))
+    snapshot ?? allStd.filter((s) => s.category === eq.equipment_type)
 
   const instrument: [string, string | null | undefined][] =
     eq.equipment_type === 'crosshead'
@@ -88,7 +87,7 @@ export function Certificate() {
 
           <div className="mt-5 grid grid-cols-4 gap-4 rounded-lg bg-slate-50 p-3">
             {[['Calibration date', fmtDate(cal.performed_at)], ['Due date', fmtDate(cal.due_at)], ['Tolerance', `± ${tol}%`], ['Result', (cal.result ?? '—').toUpperCase()],
-              ['Procedure', cal.procedure || '—'], ['Temperature', cal.temperature_c ? `${cal.temperature_c} °C` : '—'], ['Humidity', cal.humidity_pct ? `${cal.humidity_pct} %RH` : '—'], ['Technician', cal.technician_name || '—']].map(([k, v]) => (
+              ['Procedure', cal.procedure || PROCEDURE], ['Temp before', cal.temperature_c ? `${cal.temperature_c} °C` : '—'], ['Temp after', cal.temperature_after_c ? `${cal.temperature_after_c} °C` : '—'], ['Technician', cal.technician_name || '—']].map(([k, v]) => (
               <div key={k}><div className="text-xs text-slate-500">{k}</div><div className="font-semibold">{v}</div></div>
             ))}
           </div>

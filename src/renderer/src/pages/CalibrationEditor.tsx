@@ -1,19 +1,20 @@
 import { memo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { AlertTriangle, CheckCircle2, FileSpreadsheet, FileText, RotateCcw } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ArrowRight, CalendarDays, CheckCircle2, CircleAlert, FileSpreadsheet, FileText, ChevronDown, Lock, Percent, RotateCcw, Thermometer } from 'lucide-react'
 import { useRows } from '@/lib/useRows'
 import { Badge, Button, Card, CardHeader, EmptyState, Field, PageHeader, cx } from '@/components/ui'
 import { BackLink } from '@/components/BackLink'
 import { ConfirmDelete } from '@/components/ConfirmDelete'
 import { AutoInput, AutoTextarea } from '@/components/AutoInput'
-import { DueBadge, ResultBadge } from '@/components/DueBadge'
-import { updateRow } from '@/lib/data'
-import { dateOnly, dueState, fmtDate, num, todayISO } from '@/lib/format'
-import { completeCalibration, countIncomplete, deleteCalibration, reopenCalibration, sectionsOf } from '@/lib/calibrationActions'
-import { DEFAULT_TOLERANCE_PCT, equipmentLabel, evaluateRow, fmtNum, fmtPct, overallResult, typeLabel, withinTolerance, type SectionDef } from '@/lib/sheets'
+import { ResultBadge } from '@/components/DueBadge'
+import { addDays, dateOnly, fmtDate, joinNonEmpty, num, standardValidOn, todayISO } from '@/lib/format'
+import { completeCalibration, countIncomplete, deleteCalibration, reopenCalibration, sectionsOf, type StandardSnapshot } from '@/lib/calibrationActions'
+import { DEFAULT_TOLERANCE_PCT, standardCategoryLabel, evaluateRow, fmtNum, fmtPct, overallResult, typeLabel, withinTolerance, type SectionDef } from '@/lib/sheets'
 import { exportCalibrationCsv } from '@/lib/exportCsv'
 import { db } from '@/powersync/db'
-import type { Calibration, CalibrationPoint, Equipment, ReferenceStandard } from '@/powersync/AppSchema'
+import { usePref } from '@/lib/prefs'
+import { updateRow } from '@/lib/data'
+import type { Calibration, CalibrationPoint, Customer, Equipment, ReferenceStandard, Visit } from '@/powersync/AppSchema'
 
 type Cal = Calibration & { id: string }
 type Pt = CalibrationPoint & { id: string }
@@ -22,6 +23,9 @@ export function CalibrationEditor() {
   const { id = '' } = useParams()
   const nav = useNavigate()
   const [saved, setSaved] = useState<string | null>(null)
+  const stepView = usePref('calibrationLayout') === 'steps'
+  const [showStds, setShowStds] = useState(false)
+  const [step, setStep] = useState(1)
   const { data: cals, isLoading } = useRows<Cal>('SELECT * FROM calibrations WHERE id = ?', [id])
   const cal = cals[0]
   const { data: eqs } = useRows<Equipment & { id: string; customer_name: string }>(
@@ -30,20 +34,24 @@ export function CalibrationEditor() {
   )
   const eq = eqs[0]
   const { data: points } = useRows<Pt>('SELECT * FROM calibration_points WHERE calibration_id = ? ORDER BY section, seq', [id])
-  const { data: standards } = useRows<ReferenceStandard & { id: string }>('SELECT * FROM reference_standards ORDER BY name COLLATE NOCASE')
+  const { data: custs } = useRows<Customer & { id: string }>('SELECT * FROM customers WHERE id = ?', [cal?.customer_id ?? ''])
+  const { data: visits } = useRows<Visit & { id: string }>('SELECT * FROM visits WHERE id = ?', [cal?.visit_id ?? ''])
+  const { data: frames } = useRows<Equipment & { id: string }>('SELECT * FROM equipment WHERE id = ?', [eq?.test_frame_id ?? ''])
+  // Every standard in this equipment type's group is used
+  const { data: standards } = useRows<ReferenceStandard & { id: string }>(
+    'SELECT * FROM reference_standards WHERE category = ? ORDER BY name COLLATE NOCASE', [eq?.equipment_type ?? ''])
 
   if (!cal) return isLoading ? null : <EmptyState title="Calibration not found">It may have been deleted by another technician.</EmptyState>
   const locked = cal.status === 'completed'
   const sections = eq ? sectionsOf(cal, eq) : []
   const tol = num(cal.tolerance_pct) ?? DEFAULT_TOLERANCE_PCT
   const live = overallResult(points, sections, tol)
-  const used: string[] = (() => { try { return JSON.parse(cal.standards_used || '[]') } catch { return [] } })()
-  const expiredUsed = standards.filter((s) => used.includes(s.id) && dueState(s.due_at) === 'overdue')
-
-  async function toggleStandard(sid: string) {
-    const next = used.includes(sid) ? used.filter((x) => x !== sid) : [...used, sid]
-    await updateRow('calibrations', id, { standards_used: JSON.stringify(next) }, { standards_used: cal.standards_used ?? null })
-  }
+  // Date check is against the calibration date, not today
+  const snapshot: StandardSnapshot[] | null = (() => {
+    if (!locked || !cal.standards_snapshot) return null
+    try { return JSON.parse(cal.standards_snapshot) } catch { return null }
+  })()
+  const expiredUsed = standards.filter((s) => !standardValidOn(s.due_at, cal.performed_at))
 
   async function complete() {
     // Clicking "Complete" right after typing in a cell: that cell's save is still
@@ -63,6 +71,34 @@ export function CalibrationEditor() {
   }
 
   const C = { table: 'calibrations', rowId: id } as const
+  // Next due: shown pre-calculated (date performed + equipment interval); typing a date overrides it
+  const interval = Number(eq?.calibration_interval_days) || 0
+  const autoDue = interval ? addDays(dateOnly(cal.performed_at) || todayISO(), interval) : ''
+  const goTo = (n: number) => stepView ? setStep(n) : document.getElementById(`step-${n}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const incomplete = countIncomplete(points, sections)
+  const emptySheets = sections.filter((sec) => overallResult(points.filter((p) => p.section === sec.key), [sec], tol) === null)
+  type Check = { label: string; state: 'ok' | 'warn' | 'missing'; detail?: string; step: number }
+  const checks: Check[] = [
+    { label: 'Temperature before & after', step: 1, state: cal.temperature_c && cal.temperature_after_c ? 'ok' : 'missing',
+      detail: cal.temperature_c && cal.temperature_after_c ? `${cal.temperature_c} °C → ${cal.temperature_after_c} °C`
+        : !cal.temperature_c && !cal.temperature_after_c ? 'Required, not recorded' : cal.temperature_c ? 'After not recorded yet' : 'Before not recorded' },
+    { label: 'Readings', step: 2, state: live === null ? 'missing' : incomplete || emptySheets.length ? 'warn' : 'ok',
+      detail: live === null ? 'No readings entered yet'
+        : [incomplete && `${incomplete} line${incomplete === 1 ? '' : 's'} missing a run`, emptySheets.length && `${emptySheets.map((x) => x.title).join(', ')} empty`].filter(Boolean).join(' · ') || 'All sheets filled' },
+    { label: 'Reference standards', step: 4, state: expiredUsed.length ? 'missing' : standards.length === 0 ? 'warn' : 'ok',
+      detail: expiredUsed.length ? `${expiredUsed.map((x) => x.name).join(', ')} past due on the calibration date`
+        : standards.length === 0 ? `No ${standardCategoryLabel(eq?.equipment_type).toLowerCase()} standards set up` : `${standards.length} ${standardCategoryLabel(eq?.equipment_type).toLowerCase()} standard${standards.length === 1 ? '' : 's'}` },
+    { label: 'Remarks', step: 3, state: 'ok', detail: cal.notes ? 'Added' : 'None (optional)' }
+  ]
+  const cust = custs[0]
+  const visit = visits[0]
+  const frame = frames[0]
+  const instrument: [string, string | null | undefined][] = !eq ? [] :
+    eq.equipment_type === 'crosshead'
+      ? [['Machine', joinNonEmpty([eq.model, eq.serial_number && `SN ${eq.serial_number}`], ' · ')], ['Indicating device', joinNonEmpty([eq.indicator_model, eq.indicator_serial && `SN ${eq.indicator_serial}`], ' · ')]]
+      : eq.equipment_type === 'load_cell'
+        ? [['Load cell', joinNonEmpty([eq.model, eq.serial_number && `SN ${eq.serial_number}`], ' · ')], ['Capacity', eq.capacity ? `${eq.capacity} ${eq.units ?? ''}` : null], ['Test frame', frame ? joinNonEmpty([frame.model, frame.serial_number && `SN ${frame.serial_number}`], ' · ') : null]]
+        : [['Extensometer', joinNonEmpty([eq.model, eq.serial_number && `SN ${eq.serial_number}`], ' · ')], ['Gauge length', eq.gauge_length ? `${eq.gauge_length} ${eq.gauge_length_units ?? ''}` : null]]
 
   return (
     <>
@@ -74,16 +110,15 @@ export function CalibrationEditor() {
             {locked ? <Badge tone="green"><CheckCircle2 size={12} />Completed</Badge> : <Badge tone="blue">Draft</Badge>}
           </span>
         }
-        subtitle={eq ? `${eq.customer_name} · ${equipmentLabel(eq)}` : undefined}
+        subtitle={eq?.customer_name}
         actions={
           <>
-            <ConfirmDelete what="calibration" onConfirm={async () => { await deleteCalibration(id); nav(`/visits/${cal.visit_id}`) }} />
             <Button variant="secondary" onClick={exportCsv}><FileSpreadsheet size={15} />Save CSV</Button>
             <Button variant="secondary" onClick={() => nav(`/calibrations/${id}/certificate`)}><FileText size={15} />Certificate</Button>
             {locked ? (
               <Button variant="secondary" onClick={() => reopenCalibration(id)}><RotateCcw size={15} />Reopen to edit</Button>
             ) : (
-              <Button onClick={complete}><CheckCircle2 size={16} />Complete calibration</Button>
+              <Button onClick={() => goTo(4)}><CheckCircle2 size={16} />Review &amp; complete</Button>
             )}
           </>
         }
@@ -97,56 +132,211 @@ export function CalibrationEditor() {
         </div>
       )}
 
-      <div className="mb-6 grid gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <CardHeader title="Calibration details" actions={eq && <Link to={`/equipment/${eq.id}`} className="text-xs font-medium text-brand-700 hover:underline">Equipment details</Link>} />
-          <div className="grid grid-cols-2 gap-4 p-5 md:grid-cols-3">
-            <Field label="Date performed"><AutoInput {...C} field="performed_at" value={dateOnly(cal.performed_at) || todayISO()} type="date" boxed disabled={locked} required /></Field>
-            <Field label="Due date (blank = by interval)"><AutoInput {...C} field="due_at" value={dateOnly(cal.due_at)} type="date" boxed disabled={locked} /></Field>
-            <Field label="Tolerance (± %)"><AutoInput {...C} field="tolerance_pct" value={cal.tolerance_pct} type="number" step="any" min={0} boxed disabled={locked} required /></Field>
-            <Field label="Technician"><AutoInput {...C} field="technician_name" value={cal.technician_name} boxed disabled={locked} /></Field>
-            <Field label="Procedure"><AutoInput {...C} field="procedure" value={cal.procedure} placeholder="e.g. ASTM E4" boxed disabled={locked} /></Field>
-            <div className="grid grid-cols-2 gap-4">
-              <Field label="Temp (°C)"><AutoInput {...C} field="temperature_c" value={cal.temperature_c} type="number" step="any" boxed disabled={locked} /></Field>
-              <Field label="Humidity (%RH)"><AutoInput {...C} field="humidity_pct" value={cal.humidity_pct} type="number" step="any" boxed disabled={locked} /></Field>
+      {/* Fixed information, like the top of the certificate */}
+      <Card className="mb-2 bg-slate-50/60">
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-2.5">
+          <span className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500"><Lock size={12} />Filled in automatically</span>
+          {eq && <Link to={`/equipment/${eq.id}`} className="text-xs font-medium text-brand-700 hover:underline">Edit equipment</Link>}
+        </div>
+        <div className="grid gap-6 p-5 md:grid-cols-2">
+          <InfoBlock title="Customer" rows={[
+            ['Company', cust?.name],
+            ['Address', joinNonEmpty([cust?.address_line1, cust?.city, joinNonEmpty([cust?.state, cust?.postal_code], ' ')], ', ')],
+            ['Location', visit?.location || cust?.location || 'Test Lab'],
+            ['Visit date', fmtDate(visit?.visit_date)]
+          ]} />
+          <InfoBlock title="Instrument" rows={instrument} />
+        </div>
+      </Card>
+
+      {stepView && <Stepper step={step} onStep={setStep} />}
+      {(!stepView || step === 1) && (
+        <>
+          <Step n={1} title="Conditions" hint="Fill in before you start" />
+          <Card>
+            <div className="grid divide-y divide-slate-100 md:grid-cols-3 md:divide-x md:divide-y-0">
+              <section className="space-y-4 p-5">
+                <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400"><CalendarDays size={14} />Dates</h3>
+                <Field label="Date performed"><AutoInput {...C} field="performed_at" value={dateOnly(cal.performed_at) || todayISO()} type="date" boxed disabled={locked} required /></Field>
+                <Field label="Next due" hint={
+                  cal.due_at && !locked
+                    ? <>Set by hand · <button type="button" className="text-brand-700 hover:underline" onClick={() => updateRow('calibrations', id, { due_at: null }, { due_at: cal.due_at ?? null })}>Use automatic</button></>
+                    : interval ? `Auto-filled · ${interval} days after date performed` : 'No interval set on this equipment'
+                }>
+                  <AutoInput {...C} field="due_at" value={dateOnly(cal.due_at) || autoDue} type="date" boxed disabled={locked} />
+                </Field>
+              </section>
+              <section className="space-y-4 p-5">
+                <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400"><Thermometer size={14} />Temperature (°C) · required</h3>
+                <Field label="Before"><AutoInput {...C} field="temperature_c" value={cal.temperature_c} type="number" step="any" boxed disabled={locked} placeholder="At start" /></Field>
+                <Field label="After"><AutoInput {...C} field="temperature_after_c" value={cal.temperature_after_c} type="number" step="any" boxed disabled={locked} placeholder="When finished" /></Field>
+              </section>
+              <section className="space-y-4 p-5">
+                <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400"><Percent size={14} />Tolerance</h3>
+                <Field label="Tolerance (± %)"><AutoInput {...C} field="tolerance_pct" value={cal.tolerance_pct} type="number" step="any" min={0} boxed disabled={locked} required /></Field>
+              </section>
             </div>
-            <Field label="Notes" className="col-span-2 md:col-span-3"><AutoTextarea {...C} field="notes" value={cal.notes} disabled={locked} placeholder="Adjustments made, observations, condition as received…" /></Field>
-          </div>
-        </Card>
-
-        <Card>
-          <CardHeader title="Reference standards used" subtitle="Traceability" />
-          <div className="max-h-72 space-y-1 overflow-y-auto p-3">
-            {standards.length === 0 && (
-              <p className="p-2 text-sm text-slate-500">No reference standards yet. <Link to="/standards" className="text-brand-700 hover:underline">Add your test equipment</Link>.</p>
+          </Card>
+        </>
+      )}
+      {(!stepView || step === 2) && (
+        <>
+          <Step n={2} title="Readings" hint="Both runs for each line" right={<span className="flex items-center gap-2 text-sm text-slate-600">Result so far (±{tol}%): <ResultBadge result={live} /></span>} />
+          {sections.map((s) => (
+            <SheetCard key={s.key} section={s} rows={points.filter((p) => p.section === s.key)} tol={tol} locked={locked} />
+          ))}
+          {eq && sections.length === 0 && <EmptyState title="No sheets for this equipment type" />}
+        </>
+      )}
+      {(!stepView || step === 3) && (
+        <>
+          <Step n={3} title="Remarks" hint="Printed on the certificate" />
+          <Card>
+            <div className="p-4">
+              <AutoTextarea {...C} field="notes" value={cal.notes} rows={3} disabled={locked} placeholder="Adjustments made, observations, condition as received…" aria-label="Remarks" className="w-full" />
+            </div>
+          </Card>
+        </>
+      )}
+      {(!stepView || step === 4) && (
+        <>
+          <Step n={4} title="Review" hint={locked ? 'This calibration is completed' : 'Check everything, then complete'} />
+          <Card className="mb-4">
+            <button type="button" onClick={() => setShowStds((v) => !v)} className="flex w-full items-center gap-3 px-5 py-3.5 text-left">
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold text-slate-900">Reference standards</span>
+                <span className="block text-xs text-slate-500">{(locked && snapshot ? snapshot.length : standards.length)} {standardCategoryLabel(eq?.equipment_type).toLowerCase()} standard{(locked && snapshot ? snapshot.length : standards.length) === 1 ? '' : 's'}</span>
+              </span>
+              {!locked && expiredUsed.length > 0
+                ? <Badge tone="red"><AlertTriangle size={12} />{expiredUsed.length} expired</Badge>
+                : !locked && standards.length === 0
+                  ? <Badge tone="gray">None set up</Badge>
+                  : <Badge tone="green"><CheckCircle2 size={12} />All good</Badge>}
+              <ChevronDown size={16} className={cx('text-slate-400 transition-transform', showStds && 'rotate-180')} />
+            </button>
+            {showStds && (
+              <div className="border-t border-slate-100">
+                {locked && snapshot ? (
+                  <ul className="divide-y divide-slate-100">
+                    {snapshot.map((s) => (
+                      <li key={s.id} className="flex items-center gap-3 px-5 py-2.5 text-sm">
+                        <span className="min-w-0 flex-1"><span className="font-medium text-slate-800">{s.name}</span>
+                          <span className="ml-2 text-xs text-slate-500">{[s.serial_number && `S/N ${s.serial_number}`, s.certificate_number && `Cert ${s.certificate_number}`].filter(Boolean).join(' · ')}</span></span>
+                        <span className="text-xs text-slate-500">Due {fmtDate(s.due_at)}</span>
+                      </li>
+                    ))}
+                    {snapshot.length === 0 && <li className="px-5 py-3 text-sm text-slate-500">None recorded.</li>}
+                  </ul>
+                ) : (
+                  <ul className="divide-y divide-slate-100">
+                    {standards.length === 0 && (
+                      <li className="px-5 py-3 text-sm text-slate-500">No {standardCategoryLabel(eq?.equipment_type).toLowerCase()} standards yet. <Link to="/standards" className="text-brand-700 hover:underline">Add them in Reference standards</Link>.</li>
+                    )}
+                    {standards.map((s) => {
+                      const expired = !standardValidOn(s.due_at, cal.performed_at)
+                      return (
+                        <li key={s.id} className="flex items-center gap-3 px-5 py-2.5 text-sm">
+                          <span className="min-w-0 flex-1"><span className="font-medium text-slate-800">{s.name}</span>
+                            <span className="ml-2 text-xs text-slate-500">{[s.serial_number && `S/N ${s.serial_number}`, s.certificate_number && `Cert ${s.certificate_number}`].filter(Boolean).join(' · ')}</span></span>
+                          {expired ? <Badge tone="red">Expired {fmtDate(s.due_at)}</Badge> : <Badge tone="green">{s.due_at ? `Good until ${fmtDate(s.due_at)}` : 'Good'}</Badge>}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+                {!locked && expiredUsed.length > 0 && (
+                  <p className="flex items-start gap-2 border-t border-slate-100 px-5 py-3 text-xs text-red-700">
+                    <AlertTriangle size={14} className="mt-0.5 shrink-0" /> {expiredUsed.map((s) => s.name).join(', ')} {expiredUsed.length === 1 ? 'was' : 'were'} past due on the calibration date. Update {expiredUsed.length === 1 ? 'its' : 'their'} dates in Reference standards before completing.
+                  </p>
+                )}
+              </div>
             )}
-            {standards.map((s) => (
-              <label key={s.id} className={cx('flex cursor-pointer items-start gap-2.5 rounded-lg px-2 py-2 hover:bg-slate-50', locked && 'pointer-events-none')}>
-                <input type="checkbox" className="mt-0.5 accent-brand-600" checked={used.includes(s.id)} onChange={() => toggleStandard(s.id)} disabled={locked} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium text-slate-800">{s.name}</span>
-                  <span className="block truncate text-xs text-slate-500">{[s.serial_number && `S/N ${s.serial_number}`, s.certificate_number && `Cert ${s.certificate_number}`].filter(Boolean).join(' · ')}</span>
-                </span>
-                {s.due_at && <DueBadge date={s.due_at} />}
-              </label>
-            ))}
-          </div>
-          {expiredUsed.length > 0 && (
-            <p className="flex items-start gap-2 border-t border-slate-100 px-4 py-3 text-xs text-red-700">
-              <AlertTriangle size={14} className="mt-0.5 shrink-0" /> {expiredUsed.map((s) => s.name).join(', ')} {expiredUsed.length === 1 ? 'is' : 'are'} past due for calibration.
-            </p>
-          )}
-        </Card>
-      </div>
-
-      <div className="mb-3 flex items-center gap-2 text-sm text-slate-600">
-        Result so far (±{tol}%): <ResultBadge result={live} />
-      </div>
-      {sections.map((s) => (
-        <SheetCard key={s.key} section={s} rows={points.filter((p) => p.section === s.key)} tol={tol} locked={locked} />
-      ))}
-      {eq && sections.length === 0 && <EmptyState title="No sheets for this equipment type" />}
+          </Card>
+          <Card>
+            <ul className="divide-y divide-slate-100">
+              {checks.map((k) => (
+                <li key={k.label} className="flex items-center gap-3 px-5 py-3 text-sm">
+                  {k.state === 'ok' ? <CheckCircle2 size={18} className="shrink-0 text-emerald-600" />
+                    : k.state === 'warn' ? <AlertTriangle size={18} className="shrink-0 text-amber-500" />
+                      : <CircleAlert size={18} className="shrink-0 text-red-600" />}
+                  <span className="min-w-0 flex-1">
+                    <span className="font-medium text-slate-800">{k.label}</span>
+                    {k.detail && <span className="ml-2 text-slate-500">{k.detail}</span>}
+                  </span>
+                  {!locked && (k.step === 4
+                ? <Link to="/standards" className="text-sm font-medium text-brand-700 hover:underline">Manage</Link>
+                : <button type="button" onClick={() => goTo(k.step)} className="text-sm font-medium text-brand-700 hover:underline">Edit</button>)}
+                </li>
+              ))}
+            </ul>
+            <div className="flex items-center justify-between gap-4 border-t border-slate-100 bg-slate-50/60 px-5 py-4">
+              <span className="flex items-center gap-2 text-sm text-slate-600">Result (±{tol}%): <ResultBadge result={live} /></span>
+              <div className="flex gap-2">
+                <Button variant="secondary" onClick={() => nav(`/calibrations/${id}/certificate`)}><FileText size={15} />Preview certificate</Button>
+                {locked
+                  ? <Button variant="secondary" onClick={() => reopenCalibration(id)}><RotateCcw size={15} />Reopen to edit</Button>
+                  : <Button onClick={complete} disabled={checks.some((k) => k.state === 'missing')}><CheckCircle2 size={16} />Complete calibration</Button>}
+              </div>
+            </div>
+          </Card>
+        </>
+      )}
+      {stepView && (
+        <div className="mt-6 flex items-center justify-between">
+          {step > 1 ? <Button variant="secondary" onClick={() => setStep(step - 1)}><ArrowLeft size={15} />Back</Button> : <span />}
+          {step < 4 && <Button onClick={() => setStep(step + 1)}>{step === 3 ? 'Review' : 'Next'}<ArrowRight size={15} /></Button>}
+        </div>
+      )}
+      <div className="mt-12 border-t border-slate-100 pt-4 text-center"><ConfirmDelete what="calibration" detail={undefined} onConfirm={async () => { await deleteCalibration(id); nav(`/visits/${cal.visit_id}`) }} /></div>
     </>
+  )
+}
+
+/** One read-only block of the "filled in automatically" panel. */
+function InfoBlock({ title, rows }: { title: string; rows: [string, string | null | undefined][] }) {
+  return (
+    <section>
+      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">{title}</h3>
+      <dl className="space-y-1 text-sm">
+        {rows.map(([k, v]) => (
+          <div key={k} className="flex gap-3"><dt className="w-28 shrink-0 text-slate-500">{k}</dt><dd className="min-w-0 truncate text-slate-800">{v || '—'}</dd></div>
+        ))}
+      </dl>
+    </section>
+  )
+}
+
+const STEPS = ['Conditions', 'Readings', 'Remarks', 'Review']
+
+/** Step tabs (step-by-step layout): click any step to jump to it. */
+function Stepper({ step, onStep }: { step: number; onStep: (n: number) => void }) {
+  return (
+    <div className="mt-6 flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1.5">
+      {STEPS.map((label, i) => (
+        <button
+          key={label}
+          type="button"
+          onClick={() => onStep(i + 1)}
+          className={cx('flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium',
+            step === i + 1 ? 'bg-brand-600 text-white' : step > i + 1 ? 'text-brand-700 hover:bg-slate-50' : 'text-slate-500 hover:bg-slate-50')}
+        >
+          <span className={cx('flex h-5 w-5 items-center justify-center rounded-full text-[11px]', step === i + 1 ? 'bg-white/20' : 'bg-slate-100')}>{i + 1}</span>
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Numbered heading for each part the technician fills in. */
+function Step({ n, title, hint, right }: { n: number; title: string; hint?: string; right?: React.ReactNode }) {
+  return (
+    <div id={`step-${n}`} className="mb-3 mt-8 flex scroll-mt-6 items-center gap-3">
+      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-600 text-xs font-semibold text-white">{n}</span>
+      <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+      {hint && <span className="text-sm text-slate-500">{hint}</span>}
+      {right && <span className="ml-auto">{right}</span>}
+    </div>
   )
 }
 

@@ -183,3 +183,14 @@ export function equipmentLabel(e: { equipment_type?: string | null; model?: stri
   const parts = [typeLabel(e.equipment_type), e.description || e.model, e.serial_number && `SN ${e.serial_number}`]
   return parts.filter(Boolean).join(' · ')
 }
+
+/** Reference standard groups: a calibration uses every standard in its equipment type's group. */
+export const STANDARD_CATEGORIES: { value: string; label: string }[] = [
+  { value: 'load_cell', label: 'Load cell' },
+  { value: 'extensometer', label: 'Extensometer' },
+  { value: 'crosshead', label: 'Speed & displacement' }
+]
+export const standardCategoryLabel = (c: string | null | undefined) => STANDARD_CATEGORIES.find((x) => x.value === c)?.label ?? 'Not set'
+
+/** Every calibration is done to this procedure (printed on the certificate and CSV). */
+export const PROCEDURE = 'ASTM E4'

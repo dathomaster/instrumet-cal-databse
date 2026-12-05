@@ -5,7 +5,7 @@
  * Pure function — unit-tested in tests/unit/csv.test.ts.
  */
 import { dateOnly } from './format'
-import { evaluateRow, fmtNum, fmtPct, typeLabel, withinTolerance, type RowValues, type SectionDef } from './sheets'
+import { PROCEDURE, evaluateRow, fmtNum, fmtPct, typeLabel, withinTolerance, type RowValues, type SectionDef } from './sheets'
 
 type Val = string | number | null | undefined
 
@@ -32,7 +32,7 @@ export interface CsvInput {
     tolerance_pct?: Val
     procedure?: string | null
     temperature_c?: Val
-    humidity_pct?: Val
+    temperature_after_c?: Val
     notes?: string | null
   }
   equipment: {
@@ -90,9 +90,9 @@ export function buildCalibrationCsv(d: CsvInput): string {
   kv('Calibration date', dateOnly(d.calibration.performed_at))
   kv('Next due', dateOnly(d.calibration.due_at))
   kv('Technician', d.calibration.technician_name || d.visit.technician_name)
-  kv('Procedure', d.calibration.procedure)
-  kv('Temperature (°C)', d.calibration.temperature_c)
-  kv('Humidity (%RH)', d.calibration.humidity_pct)
+  kv('Procedure', d.calibration.procedure || PROCEDURE)
+  kv('Temperature before (°C)', d.calibration.temperature_c)
+  kv('Temperature after (°C)', d.calibration.temperature_after_c)
   out.push('')
   kv('Equipment type', typeLabel(e.equipment_type))
   if (e.equipment_type === 'crosshead') {

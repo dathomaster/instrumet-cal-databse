@@ -37,9 +37,9 @@ export function NewVisitButton({ customerId, variant = 'primary' }: { customerId
 
   return (
     <>
-      <Button variant={variant} onClick={() => setOpen(true)}><CalendarPlus size={16} />New visit</Button>
+      <Button variant={variant} onClick={() => (customerId ? setOpen(true) : nav('/new-visit'))}><CalendarPlus size={16} />New visit</Button>
       <Modal
-        open={open}
+        open={open && !!customerId}
         onClose={() => setOpen(false)}
         title="New visit"
         footer={<><Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button><Button onClick={start} disabled={!cust || busy}>Start visit</Button></>}

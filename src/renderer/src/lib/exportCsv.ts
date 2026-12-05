@@ -23,9 +23,8 @@ export async function loadCalibrationExport(calId: string): Promise<CsvInput> {
   if (cal.status === 'completed' && cal.standards_snapshot) {
     try { standards = JSON.parse(cal.standards_snapshot) as StandardSnapshot[] } catch { /* fall through */ }
   } else {
-    let ids: string[] = []
-    try { ids = JSON.parse(cal.standards_used || '[]') } catch { /* none */ }
-    if (ids.length) standards = await db.getAll<WithId<ReferenceStandard>>(`SELECT * FROM reference_standards WHERE id IN (${ids.map(() => '?').join(',')})`, ids)
+    standards = await db.getAll<WithId<ReferenceStandard>>(
+      'SELECT * FROM reference_standards WHERE category = ? ORDER BY name COLLATE NOCASE', [equipment.equipment_type])
   }
   return { org, customer, visit, calibration: cal, equipment, testFrame, standards, sections: sectionsOf(cal, equipment), rows }
 }

@@ -1,11 +1,11 @@
 import { memo, useState } from 'react'
 import { useRows } from '@/lib/useRows'
 import { Pencil, Plus, Ruler } from 'lucide-react'
-import { Button, Card, EmptyState, PageHeader, SearchInput, td, th } from '@/components/ui'
+import { Button, Card, CardHeader, EmptyState, PageHeader, SearchInput, td, th } from '@/components/ui'
 import { DueBadge } from '@/components/DueBadge'
 import { StandardForm } from '@/components/forms'
-import { deleteRow } from '@/lib/data'
 import { fmtDate, joinNonEmpty } from '@/lib/format'
+import { STANDARD_CATEGORIES } from '@/lib/sheets'
 import type { ReferenceStandard } from '@/powersync/AppSchema'
 
 type Std = ReferenceStandard & { id: string }
@@ -20,22 +20,33 @@ export function Standards() {
   )
   return (
     <>
-      <PageHeader title="Reference standards" subtitle="Your traceable test equipment — selected on each calibration" actions={<Button onClick={() => setEditing('new')}><Plus size={16} />New standard</Button>} />
-      <Card>
-        <div className="border-b border-slate-100 px-4 py-3"><SearchInput value={q} onChange={(e) => setQ(e.target.value)} /></div>
-        {!isLoading && data.length === 0 ? (
+      <PageHeader title="Reference standards" subtitle="Grouped by what they calibrate. Each calibration uses every standard in its group." actions={<Button onClick={() => setEditing('new')}><Plus size={16} />New standard</Button>} />
+      <div className="mb-4"><SearchInput value={q} onChange={(e) => setQ(e.target.value)} className="max-w-sm" /></div>
+      {!isLoading && data.length === 0 ? (
+        <Card>
           <EmptyState icon={<Ruler size={20} />} title="No reference standards" action={!q && <Button onClick={() => setEditing('new')}><Plus size={16} />Add a standard</Button>}>
-            Add the calibrators, gauges and meters you use so each calibration records its traceability.
+            Add the load cell, extensometer, and speed &amp; displacement standards you calibrate with.
           </EmptyState>
-        ) : (
-          <table className="w-full">
-            <thead className="bg-slate-50/60"><tr><th className={th}>Name</th><th className={th}>Serial</th><th className={th}>Certificate</th><th className={th}>Calibrated</th><th className={th}>Status</th><th className={th}></th></tr></thead>
-            <tbody className="divide-y divide-slate-100">
-              {data.map((s) => <StandardRow key={s.id} s={s} onEdit={setEditing} />)}
-            </tbody>
-          </table>
-        )}
-      </Card>
+        </Card>
+      ) : (
+        [...STANDARD_CATEGORIES, { value: '', label: 'Not grouped yet' }].map((cat) => {
+          const rows = data.filter((s) => (s.category ?? '') === cat.value)
+          if (rows.length === 0 && (cat.value === '' || q)) return null
+          return (
+            <Card key={cat.value} className="mb-6">
+              <CardHeader title={cat.label} subtitle={`${rows.length} standard${rows.length === 1 ? '' : 's'}`} />
+              {rows.length === 0 ? <p className="px-5 py-4 text-sm text-slate-500">None yet.</p> : (
+                <table className="w-full">
+                  <thead className="bg-slate-50/60"><tr><th className={th}>Name</th><th className={th}>Serial</th><th className={th}>Certificate</th><th className={th}>Calibrated</th><th className={th}>Status</th><th className={th}></th></tr></thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {rows.map((s) => <StandardRow key={s.id} s={s} onEdit={setEditing} />)}
+                  </tbody>
+                </table>
+              )}
+            </Card>
+          )
+        })
+      )}
       <StandardForm open={editing !== null} onClose={() => setEditing(null)} standard={editing === 'new' ? null : editing} />
     </>
   )
@@ -53,7 +64,6 @@ const StandardRow = memo(function StandardRow({ s, onEdit }: { s: Std; onEdit: (
       <td className={`${td} text-right`}>
         <div className="flex justify-end gap-1 opacity-0 group-hover:opacity-100">
           <Button size="sm" variant="ghost" onClick={() => onEdit(s)}><Pencil size={13} />Edit</Button>
-          <Button size="sm" variant="ghost" className="text-red-600" onClick={() => confirm(`Delete ${s.name}?`) && deleteRow('reference_standards', s.id)}>Delete</Button>
         </div>
       </td>
     </tr>

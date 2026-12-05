@@ -103,6 +103,7 @@ const reference_standards = new Table(
     serial_number: column.text,
     asset_tag: column.text,
     certificate_number: column.text,
+    category: column.text,
     calibrated_at: column.text,
     due_at: column.text,
     notes: column.text,
@@ -128,6 +129,7 @@ const calibrations = new Table(
     due_at: column.text,
     procedure: column.text,
     temperature_c: column.text,
+    temperature_after_c: column.text,
     humidity_pct: column.text,
     status: column.text, // draft | completed
     standards_used: column.text,

@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useRows } from '@/lib/useRows'
 import { Button, Field, Input, Modal, Select, Textarea } from './ui'
-import { insertRow, pick, updateRow } from '@/lib/data'
+import { deleteRow, insertRow, pick, updateRow } from '@/lib/data'
 import { useMe } from '@/lib/hooks'
 import { useAuth } from '@/lib/auth'
 import { addDays, dateOnly } from '@/lib/format'
-import { EQUIPMENT_TYPES, LENGTH_UNITS, LOAD_UNITS } from '@/lib/sheets'
+import { EQUIPMENT_TYPES, LENGTH_UNITS, LOAD_UNITS, STANDARD_CATEGORIES } from '@/lib/sheets'
 import type { Customer, Equipment, ReferenceStandard } from '@/powersync/AppSchema'
 
 type Values = Record<string, string | number | null | undefined>
@@ -25,11 +25,13 @@ function useForm(keys: string[], existing: Values | null, open: boolean) {
 }
 
 function FormModal({
-  open, onClose, title, onSubmit, children, wide, submitLabel = 'Save'
-}: { open: boolean; onClose: () => void; title: string; onSubmit: () => Promise<void>; children: ReactNode; wide?: boolean; submitLabel?: string }) {
+  open, onClose, title, onSubmit, children, wide, submitLabel = 'Save', onDelete, deleteWhat, deleteDetail
+}: { open: boolean; onClose: () => void; title: string; onSubmit: () => Promise<void>; children: ReactNode; wide?: boolean; submitLabel?: string
+  onDelete?: () => Promise<void>; deleteWhat?: string; deleteDetail?: string }) {
   const [busy, setBusy] = useState(false)
+  const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  useEffect(() => setError(null), [open])
+  useEffect(() => { setError(null); setConfirming(false) }, [open])
   async function submit(e?: FormEvent) {
     e?.preventDefault()
     setBusy(true)
@@ -50,10 +52,23 @@ function FormModal({
       title={title}
       wide={wide}
       footer={
-        <>
-          <Button variant="secondary" onClick={onClose} type="button">Cancel</Button>
-          <Button onClick={() => submit()} disabled={busy} type="button">{submitLabel}</Button>
-        </>
+        <div className="flex w-full items-center justify-between gap-4">
+          <div className="text-sm">
+            {onDelete && (confirming ? (
+              <span className="flex items-center gap-2 text-red-700">
+                {deleteDetail ?? 'This cannot be undone.'}
+                <button type="button" className="font-semibold underline" onClick={async () => { setBusy(true); try { await onDelete(); onClose() } catch (err) { setError(err instanceof Error ? err.message : String(err)) } finally { setBusy(false); setConfirming(false) } }}>Yes, delete</button>
+                <button type="button" className="text-slate-500 hover:underline" onClick={() => setConfirming(false)}>No</button>
+              </span>
+            ) : (
+              <button type="button" className="text-slate-400 hover:text-red-600" onClick={() => setConfirming(true)}>Delete {deleteWhat ?? ''}…</button>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <Button variant="secondary" onClick={onClose} type="button">Cancel</Button>
+            <Button onClick={() => submit()} disabled={busy} type="button">{submitLabel}</Button>
+          </div>
+        </div>
       }
     >
       <form onSubmit={submit} className="grid grid-cols-2 gap-4">
@@ -68,7 +83,7 @@ function FormModal({
 // ---------------------------------------------------------------- customers
 const CUSTOMER_KEYS = ['name', 'address_line1', 'city', 'state', 'postal_code', 'location', 'contact_name', 'phone', 'email', 'notes']
 
-export function CustomerForm({ open, onClose, customer, onCreated }: { open: boolean; onClose: () => void; customer?: (Customer & { id: string }) | null; onCreated?: (id: string) => void }) {
+export function CustomerForm({ open, onClose, customer, onCreated, onDelete, deleteDetail }: { open: boolean; onClose: () => void; customer?: (Customer & { id: string }) | null; onCreated?: (id: string) => void; onDelete?: () => Promise<void>; deleteDetail?: string }) {
   const { me } = useMe()
   const { user } = useAuth()
   const { v, bind } = useForm(CUSTOMER_KEYS, (customer ?? { location: 'Test Lab' }) as Values, open)
@@ -78,6 +93,9 @@ export function CustomerForm({ open, onClose, customer, onCreated }: { open: boo
       onClose={onClose}
       wide
       title={customer ? 'Edit customer' : 'New customer'}
+      onDelete={customer ? onDelete : undefined}
+      deleteWhat="customer"
+      deleteDetail={deleteDetail}
       onSubmit={async () => {
         if (!String(v.name ?? '').trim()) throw new Error('Company name is required')
         const row = { ...v, location: String(v.location ?? '').trim() || 'Test Lab' }
@@ -106,7 +124,7 @@ const EQUIPMENT_KEYS = ['customer_id', 'equipment_type', 'model', 'serial_number
   'indicator_serial', 'gauge_length', 'gauge_length_units', 'description', 'manufacturer', 'asset_tag', 'location',
   'calibration_interval_days', 'last_calibrated_at', 'next_due_at', 'status', 'notes']
 
-export function EquipmentForm({ open, onClose, equipment, customerId, onCreated }: { open: boolean; onClose: () => void; equipment?: (Equipment & { id: string }) | null; customerId?: string; onCreated?: (id: string) => void }) {
+export function EquipmentForm({ open, onClose, equipment, customerId, onCreated, onDelete, deleteDetail }: { open: boolean; onClose: () => void; equipment?: (Equipment & { id: string }) | null; customerId?: string; onCreated?: (id: string) => void; onDelete?: () => Promise<void>; deleteDetail?: string }) {
   const { me } = useMe()
   const { user } = useAuth()
   const { data: customers } = useRows<{ id: string; name: string }>('SELECT id, name FROM customers ORDER BY name COLLATE NOCASE')
@@ -133,6 +151,9 @@ export function EquipmentForm({ open, onClose, equipment, customerId, onCreated 
       onClose={onClose}
       wide
       title={equipment ? 'Edit equipment' : 'Add equipment'}
+      onDelete={equipment ? onDelete : undefined}
+      deleteWhat="equipment"
+      deleteDetail={deleteDetail}
       onSubmit={async () => {
         if (!v.customer_id) throw new Error('Choose a customer')
         if (!type) throw new Error('Choose the equipment type')
@@ -228,7 +249,7 @@ export function EquipmentForm({ open, onClose, equipment, customerId, onCreated 
 }
 
 // ---------------------------------------------------------------- reference standards
-const STANDARD_KEYS = ['name', 'manufacturer', 'model', 'serial_number', 'asset_tag', 'certificate_number', 'calibrated_at', 'due_at', 'notes']
+const STANDARD_KEYS = ['name', 'category', 'manufacturer', 'model', 'serial_number', 'asset_tag', 'certificate_number', 'calibrated_at', 'due_at', 'notes']
 
 export function StandardForm({ open, onClose, standard }: { open: boolean; onClose: () => void; standard?: (ReferenceStandard & { id: string }) | null }) {
   const { me } = useMe()
@@ -240,13 +261,23 @@ export function StandardForm({ open, onClose, standard }: { open: boolean; onClo
       onClose={onClose}
       wide
       title={standard ? 'Edit reference standard' : 'New reference standard'}
+      onDelete={standard ? async () => { await deleteRow('reference_standards', standard.id) } : undefined}
+      deleteWhat="standard"
+      deleteDetail="Delete this standard?"
       onSubmit={async () => {
         if (!String(v.name ?? '').trim()) throw new Error('Name required')
+        if (!v.category) throw new Error('Choose what this standard is used for')
         if (standard) await updateRow('reference_standards', standard.id, v, initial as Values)
         else await insertRow('reference_standards', { ...v, org_id: me!.org_id })
       }}
     >
-      <Field label="Name *" className="col-span-2"><Input {...bind('name')} placeholder="e.g. Fluke 754 Documenting Process Calibrator" required autoFocus /></Field>
+      <Field label="Name *" className="col-span-2"><Input {...bind('name')} placeholder="e.g. Morehouse proving ring 10 kN" required autoFocus /></Field>
+      <Field label="Used for *" className="col-span-2" hint="Every calibration of this type lists all of its standards">
+        <Select {...bind('category')} required>
+          <option value="">Choose…</option>
+          {STANDARD_CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+        </Select>
+      </Field>
       <Field label="Manufacturer"><Input {...bind('manufacturer')} /></Field>
       <Field label="Model"><Input {...bind('model')} /></Field>
       <Field label="Serial number"><Input {...bind('serial_number')} /></Field>

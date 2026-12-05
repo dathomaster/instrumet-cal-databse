@@ -20,6 +20,7 @@ import { Settings } from '@/pages/Settings'
 import { Visits } from '@/pages/Visits'
 import { VisitDetail } from '@/pages/VisitDetail'
 import { ServiceReport } from '@/pages/ServiceReport'
+import { CustomerPicker } from '@/components/CustomerPicker'
 
 function Centered({ children }: { children: React.ReactNode }) {
   return <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-slate-500">{children}</div>
@@ -66,6 +67,7 @@ function Gate() {
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<Dashboard />} />
+        <Route path="new-visit" element={<CustomerPicker />} />
         <Route path="visits" element={<Visits />} />
         <Route path="visits/:id" element={<VisitDetail />} />
         <Route path="visits/:id/report" element={<ServiceReport />} />

@@ -4,6 +4,16 @@ export function dateOnly(s: string | null | undefined): string {
   return s ? s.slice(0, 10) : ''
 }
 
+/**
+ * A reference standard can be used on `onDate` only if its own calibration is
+ * not past due by then. No due date recorded = treated as valid.
+ */
+export function standardValidOn(dueAt: string | null | undefined, onDate: string | null | undefined): boolean {
+  const due = dateOnly(dueAt)
+  const on = dateOnly(onDate)
+  return !due || !on || due >= on
+}
+
 export function todayISO(): string {
   const d = new Date()
   const tz = d.getTimezoneOffset() * 60000

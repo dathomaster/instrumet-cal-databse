@@ -1,7 +1,7 @@
 import type { Transaction } from '@powersync/web'
 import { db } from '@/powersync/db'
 import { addDays, dateOnly, newCertificateNumber, nowISO, todayISO } from './format'
-import { DEFAULT_TOLERANCE_PCT, isIncomplete, overallResult, parseConfig, sectionsFor, type CalConfig, type RowValues, type SectionDef } from './sheets'
+import { DEFAULT_TOLERANCE_PCT, PROCEDURE, isIncomplete, overallResult, parseConfig, sectionsFor, type CalConfig, type RowValues, type SectionDef } from './sheets'
 import type { Calibration, CalibrationPoint, Customer, Equipment, ReferenceStandard, Visit } from '@/powersync/AppSchema'
 
 type WithId<T> = T & { id: string }
@@ -47,13 +47,14 @@ export async function startCalibration(visitId: string, equipmentId: string, con
        ORDER BY status = 'completed' DESC, substr(performed_at, 1, 10) DESC, created_at DESC LIMIT 1`,
       [equipmentId]
     )
+    const performedOn = dateOnly(visit.visit_date) || todayISO()
     await tx.execute(
       `INSERT INTO calibrations (id, org_id, customer_id, equipment_id, visit_id, config, tolerance_pct, technician_id,
          technician_name, certificate_number, performed_at, procedure, standards_used, status, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`,
       [id, eq.org_id, visit.customer_id, eq.id, visit.id, JSON.stringify(config), last?.tolerance_pct ?? DEFAULT_TOLERANCE_PCT,
-        tech.userId, tech.name, newCertificateNumber(), dateOnly(visit.visit_date) || todayISO(), last?.procedure ?? null,
-        last?.standards_used ?? '[]', now, now]
+        tech.userId, tech.name, newCertificateNumber(), performedOn, PROCEDURE,
+        '[]', now, now]
     )
     const prior = last
       ? await tx.getAll<WithId<CalibrationPoint>>('SELECT section, seq, nominal FROM calibration_points WHERE calibration_id = ?', [last.id])
@@ -123,18 +124,16 @@ export async function completeCalibration(calId: string): Promise<'pass' | 'fail
     const interval = Number(eq.calibration_interval_days) || 0
     const due = cal.due_at ? dateOnly(cal.due_at) : interval ? addDays(performed, interval) : null
 
-    let usedIds: string[] = []
-    try { usedIds = JSON.parse(cal.standards_used || '[]') } catch { /* keep empty */ }
-    const standards = usedIds.length
-      ? await tx.getAll<WithId<ReferenceStandard>>(`SELECT * FROM reference_standards WHERE id IN (${usedIds.map(() => '?').join(',')})`, usedIds)
-      : []
+    // Every standard in this equipment type's group, frozen onto the certificate
+    const standards = await tx.getAll<WithId<ReferenceStandard>>(
+      'SELECT * FROM reference_standards WHERE category = ? ORDER BY name COLLATE NOCASE', [eq.equipment_type])
     const snapshot: StandardSnapshot[] = standards.map((s) => ({
       id: s.id, name: s.name ?? null, manufacturer: s.manufacturer ?? null, model: s.model ?? null,
       serial_number: s.serial_number ?? null, certificate_number: s.certificate_number ?? null, due_at: dateOnly(s.due_at) || null
     }))
     await tx.execute(
-      `UPDATE calibrations SET status = 'completed', performed_at = ?, result = ?, due_at = ?, standards_snapshot = ?, updated_at = ? WHERE id = ?`,
-      [performed, result, due, JSON.stringify(snapshot), nowISO(), cal.id]
+      `UPDATE calibrations SET status = 'completed', performed_at = ?, result = ?, due_at = ?, standards_used = ?, standards_snapshot = ?, updated_at = ? WHERE id = ?`,
+      [performed, result, due, JSON.stringify(standards.map((s) => s.id)), JSON.stringify(snapshot), nowISO(), cal.id]
     )
     await recomputeEquipmentDates(tx, eq.id)
   })

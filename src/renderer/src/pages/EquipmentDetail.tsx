@@ -4,7 +4,6 @@ import { CalendarPlus, ClipboardCheck, Pencil } from 'lucide-react'
 import { useRows } from '@/lib/useRows'
 import { Button, Card, CardHeader, DetailGrid, EmptyState, PageHeader, td, th } from '@/components/ui'
 import { BackLink } from '@/components/BackLink'
-import { ConfirmDelete } from '@/components/ConfirmDelete'
 import { EquipmentForm } from '@/components/forms'
 import { DueBadge, ResultBadge } from '@/components/DueBadge'
 import { fmtDate, joinNonEmpty } from '@/lib/format'
@@ -56,7 +55,6 @@ export function EquipmentDetail() {
         subtitle={joinNonEmpty([typeLabel(e.equipment_type), e.serial_number && `SN ${e.serial_number}`], ' · ')}
         actions={
           <>
-            <ConfirmDelete what="equipment" detail={`This also deletes ${cals.length} calibration record(s).`} onConfirm={async () => { await deleteEquipment(id); nav(`/customers/${e.customer_id}`) }} />
             <Button variant="secondary" onClick={() => setEditing(true)}><Pencil size={15} />Edit</Button>
             <Button onClick={newVisit} disabled={!me}><CalendarPlus size={16} />New visit &amp; calibrate</Button>
           </>
@@ -95,7 +93,7 @@ export function EquipmentDetail() {
           </table>
         )}
       </Card>
-      <EquipmentForm open={editing} onClose={() => setEditing(false)} equipment={e} />
+      <EquipmentForm open={editing} onClose={() => setEditing(false)} equipment={e} deleteDetail={`Also deletes ${cals.length} calibration record(s).`} onDelete={async () => { await deleteEquipment(id); nav(`/customers/${e.customer_id}`) }} />
     </>
   )
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { AlertTriangle, Gauge, Loader2, WifiOff } from 'lucide-react'
+import logo from '@/assets/logo.png'
+import { AlertTriangle, Loader2, WifiOff } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { useOnline } from '@/lib/hooks'
 import { db } from '@/powersync/db'
@@ -37,9 +38,7 @@ export function Login() {
     <div className="flex min-h-full items-center justify-center bg-gradient-to-br from-slate-50 via-white to-brand-50 px-4">
       <div className="w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center text-center">
-          <div className="mb-3 rounded-xl bg-brand-600 p-2.5 text-white shadow-sm">
-            <Gauge size={26} />
-          </div>
+          <img src={logo} alt="Instrumet" className="mb-3 h-16 w-auto" />
           <h1 className="text-xl font-semibold text-slate-900">Instrumet Calibration</h1>
           <p className="mt-1 text-sm text-slate-500">
             {mode === 'up' ? 'Create your technician account.' : deviceUser ? 'Welcome back. Your data is saved on this computer.' : 'Sign in to sync your calibration records.'}

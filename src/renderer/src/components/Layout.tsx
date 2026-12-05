@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom'
-import { CalendarCheck, Gauge, Users, Wrench, ClipboardCheck, Ruler, Settings, LayoutDashboard } from 'lucide-react'
+import logo from '@/assets/logo.png'
+import { CalendarCheck, Users, Wrench, ClipboardCheck, Ruler, Settings, LayoutDashboard } from 'lucide-react'
 import { SyncIndicator } from './SyncIndicator'
 import { ResumeSyncBanner } from './ResumeSyncBanner'
 import { UpdateBanner } from './UpdateBanner'
@@ -25,9 +26,7 @@ export function Layout() {
     <div className="flex h-full">
       <aside className="no-print flex w-60 shrink-0 flex-col border-r border-slate-200 bg-white">
         <div className="flex items-center gap-2.5 px-5 py-5">
-          <div className="rounded-lg bg-brand-600 p-1.5 text-white">
-            <Gauge size={18} />
-          </div>
+          <img src={logo} alt="Instrumet" className="h-9 w-auto" />
           <div className="min-w-0">
             <div className="text-sm font-semibold text-slate-900">Instrumet</div>
             <div className="truncate text-xs text-slate-500">{me?.org_name ?? 'Calibration'}</div>

@@ -2,7 +2,7 @@ import { memo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { AlertTriangle, ArrowLeft, ArrowRight, CalendarDays, CheckCircle2, CircleAlert, FileSpreadsheet, FileText, ChevronDown, Lock, Percent, RotateCcw, Thermometer } from 'lucide-react'
 import { useRows } from '@/lib/useRows'
-import { Badge, Button, Card, CardHeader, EmptyState, Field, PageHeader, cx } from '@/components/ui'
+import { Badge, Button, Card, CardHeader, EmptyState, Field, cx } from '@/components/ui'
 import { BackLink } from '@/components/BackLink'
 import { ConfirmDelete } from '@/components/ConfirmDelete'
 import { AutoInput, AutoTextarea } from '@/components/AutoInput'
@@ -13,6 +13,7 @@ import { DEFAULT_TOLERANCE_PCT, standardCategoryLabel, evaluateRow, fmtNum, fmtP
 import { exportCalibrationCsv } from '@/lib/exportCsv'
 import { db } from '@/powersync/db'
 import { usePref } from '@/lib/prefs'
+import { Certificate } from '@/pages/Certificate'
 import { updateRow } from '@/lib/data'
 import type { Calibration, CalibrationPoint, Customer, Equipment, ReferenceStandard, Visit } from '@/powersync/AppSchema'
 
@@ -102,27 +103,23 @@ export function CalibrationEditor() {
 
   return (
     <>
-      <PageHeader
-        back={<BackLink to={`/visits/${cal.visit_id}`} label="Visit" />}
-        title={
-          <span className="flex items-center gap-3">
-            {typeLabel(eq?.equipment_type)} calibration <span className="font-mono text-lg text-slate-500">{cal.certificate_number}</span>
-            {locked ? <Badge tone="green"><CheckCircle2 size={12} />Completed</Badge> : <Badge tone="blue">Draft</Badge>}
-          </span>
-        }
-        subtitle={eq?.customer_name}
-        actions={
-          <>
-            <Button variant="secondary" onClick={exportCsv}><FileSpreadsheet size={15} />Save CSV</Button>
-            <Button variant="secondary" onClick={() => nav(`/calibrations/${id}/certificate`)}><FileText size={15} />Certificate</Button>
-            {locked ? (
-              <Button variant="secondary" onClick={() => reopenCalibration(id)}><RotateCcw size={15} />Reopen to edit</Button>
-            ) : (
-              <Button onClick={() => goTo(4)}><CheckCircle2 size={16} />Review &amp; complete</Button>
-            )}
-          </>
-        }
-      />
+      <BackLink to={`/visits/${cal.visit_id}`} label="Visit" />
+      <div className="mb-6 flex flex-wrap items-center gap-5">
+        <CertThumb calId={id} locked={locked} onOpen={() => nav(`/calibrations/${id}/certificate`)} />
+        <div className="min-w-0 flex-1">
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{typeLabel(eq?.equipment_type)} calibration</h1>
+          <p className="mt-1 font-mono text-sm text-slate-500">{cal.certificate_number}</p>
+          <p className="mt-0.5 text-sm text-slate-500">{eq?.customer_name}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" onClick={exportCsv}><FileSpreadsheet size={15} />Save CSV</Button>
+          {locked ? (
+            <Button variant="secondary" onClick={() => reopenCalibration(id)}><RotateCcw size={15} />Reopen to edit</Button>
+          ) : (
+            <Button onClick={() => goTo(4)}><CheckCircle2 size={16} />Review &amp; complete</Button>
+          )}
+        </div>
+      </div>
 
       {saved && <div className="mb-4 rounded-lg bg-emerald-50 px-4 py-2 text-sm text-emerald-800" data-testid="csv-saved">Saved {saved}</div>}
       {locked && (
@@ -167,7 +164,7 @@ export function CalibrationEditor() {
                 </Field>
               </section>
               <section className="space-y-4 p-5">
-                <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400"><Thermometer size={14} />Temperature (°C) · required</h3>
+                <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400"><Thermometer size={14} />Temperature (°C)</h3>
                 <Field label="Before"><AutoInput {...C} field="temperature_c" value={cal.temperature_c} type="number" step="any" boxed disabled={locked} placeholder="At start" /></Field>
                 <Field label="After"><AutoInput {...C} field="temperature_after_c" value={cal.temperature_after_c} type="number" step="any" boxed disabled={locked} placeholder="When finished" /></Field>
               </section>
@@ -303,6 +300,22 @@ function InfoBlock({ title, rows }: { title: string; rows: [string, string | nul
         ))}
       </dl>
     </section>
+  )
+}
+
+/** Live miniature of the certificate with its status on it; click to open it full size. */
+function CertThumb({ calId, locked, onOpen }: { calId: string; locked: boolean; onOpen: () => void }) {
+  return (
+    <button type="button" onClick={onOpen} title="Open certificate" aria-label="Open certificate"
+      className="group relative h-[124px] w-[96px] shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:border-brand-500 hover:shadow-md">
+      <div className="pointer-events-none origin-top-left scale-[0.1176]" aria-hidden>
+        <Certificate calId={calId} thumbnail />
+      </div>
+      <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+        {locked ? <Badge tone="green"><CheckCircle2 size={12} />Completed</Badge> : <Badge tone="blue">Draft</Badge>}
+      </span>
+      <span className="absolute inset-x-0 bottom-0 border-t border-slate-100 bg-white/95 py-1 text-center text-[10px] font-medium text-slate-600 group-hover:text-brand-700">Open certificate</span>
+    </button>
   )
 }
 

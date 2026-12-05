@@ -21,11 +21,24 @@ export function typeLabel(t: string | null | undefined): string {
 }
 
 /** Options chosen when a calibration is started (stored as JSON on the calibration). */
+export type Dir = 'up' | 'down'
+
 export interface CalConfig {
   modes?: ('tension' | 'compression')[] // load cell
-  tests?: ('displacement' | 'speed')[] // crosshead
-  directions?: ('up' | 'down')[] // crosshead
+  /** Crosshead: directions per test, e.g. speed up & down, displacement up only. */
+  crosshead?: { displacement?: Dir[]; speed?: Dir[] }
+  /** Older crosshead format (every test in every direction); still read, and written for older app versions. */
+  tests?: ('displacement' | 'speed')[]
+  directions?: Dir[]
   length_units?: 'in' | 'mm' // crosshead: displacement in units, speed in units/min
+}
+
+/** Which directions each crosshead test runs in, from either config format. */
+export function crossheadPlan(config: CalConfig): { displacement: Dir[]; speed: Dir[] } {
+  if (config.crosshead) return { displacement: config.crosshead.displacement ?? [], speed: config.crosshead.speed ?? [] }
+  const tests = config.tests?.length ? config.tests : ['displacement']
+  const dirs = config.directions?.length ? config.directions : (['up'] as Dir[])
+  return { displacement: tests.includes('displacement') ? dirs : [], speed: tests.includes('speed') ? dirs : [] }
 }
 
 export function parseConfig(json: string | null | undefined): CalConfig {
@@ -76,17 +89,14 @@ export function sectionsFor(
   }
   if (type === 'crosshead') {
     const lu = config.length_units || 'in'
-    const tests = config.tests?.length ? config.tests : ['displacement']
-    const dirs = config.directions?.length ? config.directions : ['up']
+    const plan = crossheadPlan(config)
+    const order: Dir[] = ['up', 'down']
     const out: SectionDef[] = []
-    for (const t of tests) {
-      for (const d of dirs) {
-        out.push(
-          t === 'displacement'
-            ? { key: `displacement_${d}`, title: `Displacement · ${cap(d)}`, kind: 'reading', rows: 5, appliedLabel: 'Applied displacement', readingLabel: 'Actual displacement', units: lu }
-            : { key: `speed_${d}`, title: `Speed · ${cap(d)}`, kind: 'speed', rows: 5, appliedLabel: 'Target speed', readingLabel: 'Speed', units: `${lu}/min`, lengthUnits: lu }
-        )
-      }
+    for (const d of order.filter((x) => plan.displacement.includes(x))) {
+      out.push({ key: `displacement_${d}`, title: `Displacement · ${cap(d)}`, kind: 'reading', rows: 5, appliedLabel: 'Applied displacement', readingLabel: 'Actual displacement', units: lu })
+    }
+    for (const d of order.filter((x) => plan.speed.includes(x))) {
+      out.push({ key: `speed_${d}`, title: `Speed · ${cap(d)}`, kind: 'speed', rows: 5, appliedLabel: 'Target speed', readingLabel: 'Speed', units: `${lu}/min`, lengthUnits: lu })
     }
     return out
   }

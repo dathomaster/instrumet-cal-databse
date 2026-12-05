@@ -1,4 +1,5 @@
 import { useNavigate, useParams } from 'react-router-dom'
+import logo from '@/assets/logo.png'
 import { ChevronLeft, Download, Printer } from 'lucide-react'
 import { useRows } from '@/lib/useRows'
 import { Button } from '@/components/ui'
@@ -38,9 +39,12 @@ export function ServiceReport() {
       </div>
       <div className="print-page mx-auto max-w-[8.5in] rounded-xl border border-slate-200 bg-white p-10 text-[13px] text-slate-800 shadow-sm">
         <div className="flex items-start justify-between border-b-2 border-slate-800 pb-4">
-          <div>
-            <div className="text-xl font-bold">{orgs[0]?.name ?? 'Calibration Services'}</div>
-            <div className="text-slate-500">Service Report</div>
+          <div className="flex items-center gap-4">
+            <img src={logo} alt="" className="h-14 w-auto" />
+            <div>
+              <div className="text-xl font-bold">{orgs[0]?.name ?? 'Calibration Services'}</div>
+              <div className="text-slate-500">Service Report</div>
+            </div>
           </div>
           <div className="text-right">
             <div className="text-xs uppercase text-slate-500">Visit date</div>

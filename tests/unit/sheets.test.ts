@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { equipmentLabel, evaluateRow, isIncomplete, overallResult, pctError, sectionsFor, speedPerMin, withinTolerance } from '@/lib/sheets'
+import { crossheadPlan, equipmentLabel, evaluateRow, isIncomplete, overallResult, pctError, sectionsFor, speedPerMin, withinTolerance } from '@/lib/sheets'
 
 describe('sheets for each equipment type', () => {
   it('load cell: one 20-row sheet per mode, default tension', () => {
@@ -80,5 +80,18 @@ describe('equipmentLabel', () => {
   it('uses type, model (or description) and SN', () => {
     expect(equipmentLabel({ equipment_type: 'load_cell', model: '2580-50kN', serial_number: 'LC-1' })).toBe('Load cell · 2580-50kN · SN LC-1')
     expect(equipmentLabel({ equipment_type: 'crosshead', model: '5967', description: 'Frame #2' })).toBe('Crosshead · Frame #2')
+  })
+})
+
+describe('crosshead per-test directions', () => {
+  it('runs each test in its own directions', () => {
+    const keys = sectionsFor('crosshead', { crosshead: { speed: ['up', 'down'], displacement: ['up'] } }, {}).map((s) => s.key)
+    expect(keys).toEqual(['displacement_up', 'speed_up', 'speed_down'])
+  })
+  it('can leave a test out', () => {
+    expect(sectionsFor('crosshead', { crosshead: { speed: [], displacement: ['down'] } }, {}).map((s) => s.key)).toEqual(['displacement_down'])
+  })
+  it('still reads the older tests × directions format', () => {
+    expect(crossheadPlan({ tests: ['speed', 'displacement'], directions: ['down'] })).toEqual({ displacement: ['down'], speed: ['down'] })
   })
 })

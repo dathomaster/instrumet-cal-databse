@@ -1,6 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom'
 import logo from '@/assets/logo.png'
-import { CalendarCheck, Users, Wrench, ClipboardCheck, Ruler, Settings, LayoutDashboard } from 'lucide-react'
+import { CalendarCheck, Users, ClipboardCheck, Ruler, Settings, LayoutDashboard } from 'lucide-react'
 import { SyncIndicator } from './SyncIndicator'
 import { ResumeSyncBanner } from './ResumeSyncBanner'
 import { UpdateBanner } from './UpdateBanner'
@@ -12,7 +12,6 @@ const nav = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/visits', label: 'Visits', icon: CalendarCheck },
   { to: '/customers', label: 'Customers', icon: Users },
-  { to: '/equipment', label: 'Equipment', icon: Wrench },
   { to: '/calibrations', label: 'Calibrations', icon: ClipboardCheck },
   { to: '/standards', label: 'Reference standards', icon: Ruler },
   { to: '/settings', label: 'Settings', icon: Settings }

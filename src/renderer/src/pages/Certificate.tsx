@@ -6,7 +6,7 @@ import { Button, cx } from '@/components/ui'
 import { desktop } from '@/lib/desktop'
 import { fmtDate, joinNonEmpty, num } from '@/lib/format'
 import { sectionsOf, type StandardSnapshot } from '@/lib/calibrationActions'
-import { DEFAULT_TOLERANCE_PCT, PROCEDURE, evaluateRow, fmtNum, fmtPct, typeLabel, withinTolerance, conditionLabel } from '@/lib/sheets'
+import { DEFAULT_TOLERANCE_PCT, PROCEDURE, evaluateRow, fmtNum, fmtPct, parseConfig, setupSummary, typeLabel, withinTolerance, conditionLabel } from '@/lib/sheets'
 import type { Calibration, CalibrationPoint, Customer, Equipment, ReferenceStandard, Visit } from '@/powersync/AppSchema'
 import { TechnicianPhoto } from '@/components/Avatar'
 
@@ -40,12 +40,44 @@ export function Certificate({ calId, thumbnail }: { calId?: string; thumbnail?: 
   const used: { id: string; name: string | null; serial_number: string | null; certificate_number: string | null; due_at: string | null }[] =
     snapshot ?? allStd.filter((s) => s.category === eq.equipment_type)
 
-  const instrument: [string, string | null | undefined][] =
-    eq.equipment_type === 'crosshead'
-      ? [['Type', 'Crosshead'], ['Machine model', eq.model], ['Machine SN', eq.serial_number], ['Indicating device', joinNonEmpty([eq.indicator_model, eq.indicator_serial && `SN ${eq.indicator_serial}`], ' ')]]
-      : eq.equipment_type === 'load_cell'
-        ? [['Type', 'Load cell'], ['Device model', eq.model], ['Device SN', eq.serial_number], ['Capacity', eq.capacity ? `${eq.capacity} ${eq.units ?? ''}` : null], ['Test frame', frame ? joinNonEmpty([frame.model, frame.serial_number && `SN ${frame.serial_number}`], ' ') : null]]
-        : [['Type', typeLabel(eq.equipment_type)], ['Device model', eq.model], ['Device SN', eq.serial_number], ['Gauge length', eq.gauge_length ? `${eq.gauge_length} ${eq.gauge_length_units ?? ''}` : null]]
+  const cfg = parseConfig(cal.config)
+  const tu = cal.temperature_units === 'C' ? 'C' : 'F'
+  // Equipment details in groups, like the paper certificate: machine, device, setup, acceptance
+  type Rows = [string, string | null | undefined][]
+  const equipmentGroups: Rows[] = ((eq.equipment_type === 'crosshead'
+    ? [
+        [['Machine model', eq.model], ['Machine SN', eq.serial_number], ['Indicating device', eq.indicator_model], ['Indicating device SN', eq.indicator_serial]]
+      ]
+    : eq.equipment_type === 'load_cell'
+      ? [
+          [['Test frame', frame?.model], ['Test frame SN', frame?.serial_number], ['Indicating device', frame?.indicator_model], ['Indicating device SN', frame?.indicator_serial]],
+          [['Load cell model', eq.model], ['Load cell SN', eq.serial_number], ['Fullscale capacity', eq.capacity ? `${eq.capacity} ${eq.units ?? ''}` : null], ['Load units', eq.units]]
+        ]
+      : [
+          [['Device model', eq.model], ['Device SN', eq.serial_number], ['Gauge length', eq.gauge_length ? `${eq.gauge_length} ${eq.gauge_length_units ?? ''}` : null]]
+        ]
+  ) as Rows[]).map((g) => g.filter(([, v]) => v !== undefined)).filter((g) => g.length)
+  const calibrationRows: Rows = [
+    ['Date of calibration', fmtDate(cal.performed_at)],
+    ['Due date', fmtDate(cal.due_at)],
+    ['Calibrated by', cal.technician_name]
+  ]
+  const setupRows: Rows = [
+    ...setupSummary(eq, cfg),
+    ['Required tolerance', `± ${tol}%`],
+    ...(eq.equipment_type === 'load_cell' ? [['Method', cfg.method === 'stf' ? 'Set the force' : 'Follow the force'] as [string, string]] : []),
+    ['Equipment condition', conditionLabel(cal.equipment_condition)]
+  ]
+  const kvTable = (groups: Rows[]) => (
+    <table className="w-full"><tbody>
+      {groups.map((g, gi) => g.map(([k, v], i) => (
+        <tr key={`${gi}-${k}`} className={gi > 0 && i === 0 ? 'border-t border-slate-200' : undefined}>
+          <td className={cx('w-40 py-0.5 pr-2 text-slate-500', gi > 0 && i === 0 && 'pt-2')}>{k}</td>
+          <td className={cx('py-0.5', gi > 0 && i === 0 && 'pt-2')}>{v || '—'}</td>
+        </tr>
+      )))}
+    </tbody></table>
+  )
 
   const page = (
   <div className={cx('relative bg-white p-10 text-[13px] text-slate-800', thumbnail ? 'w-[8.5in]' : 'print-page mx-auto max-w-[8.5in] rounded-xl border border-slate-200 shadow-sm')}>
@@ -56,7 +88,7 @@ export function Certificate({ calId, thumbnail }: { calId?: string; thumbnail?: 
           <img src={logo} alt="" className="h-14 w-auto" />
           <div>
             <div className="text-xl font-bold">{orgs[0]?.name ?? 'Calibration Laboratory'}</div>
-            <div className="text-slate-500">Certificate of Calibration</div>
+            <div className="text-slate-500">Certificate of Calibration · {cal.procedure || PROCEDURE}</div>
           </div>
         </div>
         <div className="text-right">
@@ -66,6 +98,17 @@ export function Certificate({ calId, thumbnail }: { calId?: string; thumbnail?: 
       </div>
 
       <div className="mt-5 grid grid-cols-2 gap-8">
+        <div className="space-y-5">
+        <section>
+          <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{typeLabel(eq.equipment_type)}</h3>
+          {kvTable(equipmentGroups)}
+        </section>
+        <section>
+          <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Setup</h3>
+          {kvTable([setupRows])}
+        </section>
+        </div>
+        <div className="space-y-5">
         <section>
           <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Customer</h3>
           <div className="font-medium">{cust?.name}</div>
@@ -75,18 +118,18 @@ export function Certificate({ calId, thumbnail }: { calId?: string; thumbnail?: 
           {cust?.contact_name && <div className="mt-1 text-slate-600">Contact: {joinNonEmpty([cust.contact_name, cust.phone, cust.email], ' · ')}</div>}
         </section>
         <section>
-          <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Instrument</h3>
-          <table className="w-full"><tbody>
-            {instrument.map(([k, v]) => (<tr key={k}><td className="w-32 py-0.5 text-slate-500">{k}</td><td className="py-0.5">{v || '—'}</td></tr>))}
-          </tbody></table>
+          <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Calibration</h3>
+          {kvTable([calibrationRows])}
         </section>
+        </div>
       </div>
 
-      <div className="mt-5 grid grid-cols-4 gap-4 rounded-lg bg-slate-50 p-3">
-        {[['Calibration date', fmtDate(cal.performed_at)], ['Due date', fmtDate(cal.due_at)], ['Tolerance', `± ${tol}%`], ['Result', (cal.result ?? '—').toUpperCase()],
-          ['Procedure', cal.procedure || PROCEDURE], ['Before temp', cal.temperature_c ? `${cal.temperature_c} °${cal.temperature_units === 'C' ? 'C' : 'F'}` : '—'], ['After temp', cal.temperature_after_c ? `${cal.temperature_after_c} °${cal.temperature_units === 'C' ? 'C' : 'F'}` : '—'], ['Technician', cal.technician_name || '—'], ['Condition', conditionLabel(cal.equipment_condition)]].map(([k, v]) => (
-          <div key={k}><div className="text-xs text-slate-500">{k}</div><div className="font-semibold">{v}</div></div>
-        ))}
+      {/* Results: outcome and conditions during the calibration, then the data */}
+      <div className="mt-6 flex items-center gap-8 border-y border-slate-300 py-2">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Results</h3>
+        <div><span className="text-slate-500">Result </span><span className="font-semibold">{(cal.result ?? '—').toUpperCase()}</span></div>
+        <div><span className="text-slate-500">Temp before </span><span className="font-semibold">{cal.temperature_c ? `${cal.temperature_c} °${tu}` : '—'}</span></div>
+        <div><span className="text-slate-500">Temp after </span><span className="font-semibold">{cal.temperature_after_c ? `${cal.temperature_after_c} °${tu}` : '—'}</span></div>
       </div>
 
       {sectionsOf(cal, eq).map((s) => {

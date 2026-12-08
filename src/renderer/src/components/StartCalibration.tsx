@@ -5,7 +5,10 @@ import { useRows } from '@/lib/useRows'
 import { useAuth } from '@/lib/auth'
 import { useMe } from '@/lib/hooks'
 import { changeCalibrationSetup, hasReadings, startCalibration } from '@/lib/calibrationActions'
-import { crossheadPlan, equipmentLabel, parseConfig, sectionsFor, type CalConfig, type Dir, type RowValues } from '@/lib/sheets'
+import { crossheadPlan, describeSetup, equipmentLabel, parseConfig, sectionsFor, type CalConfig, type Dir, type RowValues } from '@/lib/sheets'
+
+/** Kept under its old name for the calibration page. */
+export const describe = describeSetup
 import { fmtDate } from '@/lib/format'
 import type { Equipment } from '@/powersync/AppSchema'
 import { EquipmentForm } from './forms'
@@ -231,16 +234,4 @@ export function StartCalibrationModal({ open, onClose, visitId, customerId, pres
       <EquipmentForm open={adding} onClose={() => setAdding(false)} customerId={customerId} onCreated={(id) => setEqId(id)} />
     </>
   )
-}
-
-/** Plain-English summary of a calibration setup, e.g. "Speed & displacement · Up & down · in". */
-export function describe(type: string | null | undefined, c: CalConfig): string {
-  const both = (xs: string[] | undefined) => (xs ?? []).map((x) => x[0].toUpperCase() + x.slice(1)).join(' & ')
-  if (type === 'load_cell') return both(c.modes)
-  if (type === 'crosshead') {
-    const p = crossheadPlan(c)
-    const part = (name: string, d: Dir[]) => (d.length ? `${name} ${d.join(' & ')}` : '')
-    return [part('Speed', p.speed), part('Displacement', p.displacement), c.length_units].filter(Boolean).join(' · ')
-  }
-  return ''
 }

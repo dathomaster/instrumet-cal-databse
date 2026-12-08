@@ -125,3 +125,17 @@ describe('load cell setup carry-over', () => {
     expect(lowestVerifiedForce('abc')).toBeNull()
   })
 })
+
+describe('resolution warning', () => {
+  it('warns when the lowest verified force is above the capacity', async () => {
+    const { resolutionWarning } = await import('../../src/renderer/src/lib/sheets')
+    expect(resolutionWarning('5', '50')).toMatch(/above the full capacity/)
+    expect(resolutionWarning('0.5', '150', '50')).toMatch(/above the verified capacity/)
+  })
+  it('is quiet for a sensible resolution or missing values', async () => {
+    const { resolutionWarning } = await import('../../src/renderer/src/lib/sheets')
+    expect(resolutionWarning('0.0075', '150')).toBeNull()
+    expect(resolutionWarning('', '150')).toBeNull()
+    expect(resolutionWarning('0.01', null)).toBeNull()
+  })
+})

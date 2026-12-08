@@ -9,7 +9,7 @@ import { AutoInput, AutoTextarea } from '@/components/AutoInput'
 import { ResultBadge } from '@/components/DueBadge'
 import { addDays, dateOnly, fmtDate, joinNonEmpty, num, standardValidOn, todayISO } from '@/lib/format'
 import { completeCalibration, countIncomplete, hasReadings, deleteCalibration, reopenCalibration, sectionsOf, type StandardSnapshot } from '@/lib/calibrationActions'
-import { DEFAULT_TOLERANCE_PCT, crossheadPlan, parseConfig, type CalConfig, lowestVerifiedForce, missingSetup, EQUIPMENT_CONDITIONS, conditionLabel, isIncomplete, standardCategoryLabel, evaluateRow, fmtNum, fmtPct, overallResult, typeLabel, withinTolerance, type SectionDef } from '@/lib/sheets'
+import { DEFAULT_TOLERANCE_PCT, crossheadPlan, parseConfig, type CalConfig, lowestVerifiedForce, missingSetup, resolutionWarning, setupSummary, EQUIPMENT_CONDITIONS, conditionLabel, isIncomplete, standardCategoryLabel, evaluateRow, fmtNum, fmtPct, overallResult, typeLabel, withinTolerance, type SectionDef } from '@/lib/sheets'
 import { db } from '@/powersync/db'
 import { usePref } from '@/lib/prefs'
 import { Certificate } from '@/pages/Certificate'
@@ -58,10 +58,12 @@ export function CalibrationEditor() {
   const tempOff = !!(tempWarning(cal.temperature_c, tu) || tempWarning(cal.temperature_after_c, tu))
   const tempDrift = !!driftWarning(cal.temperature_c, cal.temperature_after_c, tu)
   // Shown on Conditions; folded away from Data on (or once readings exist, on the one-page layout)
-  const showInfo = infoOpen ?? (stepView ? step === 1 : !(points.some(hasReadings) || !!cal.temperature_c))
+  const showInfo = infoOpen ?? (stepView ? step === 1 || step === 4 : !(points.some(hasReadings) || !!cal.temperature_c))
   const sections = eq ? sectionsOf(cal, eq) : []
   const cfg = parseConfig(cal.config)
   const tol = num(cal.tolerance_pct) ?? DEFAULT_TOLERANCE_PCT
+  const resWarn = eq?.equipment_type === 'load_cell' ? resolutionWarning(cfg.resolution, eq.capacity, cfg.verified_capacity) : null
+  const setupDone = missingSetup(eq?.equipment_type, cal.equipment_condition, cfg).length === 0
   const live = overallResult(points, sections, tol)
   // Date check is against the calibration date, not today
   const snapshot: StandardSnapshot[] | null = (() => {
@@ -98,8 +100,8 @@ export function CalibrationEditor() {
   const checks: Check[] = [
     { label: 'Condition of equipment', step: 1, state: cal.equipment_condition ? (cal.equipment_condition === 'needs_repair' || cal.equipment_condition === 'poor' ? 'warn' : 'ok') : 'missing',
       detail: cal.equipment_condition ? conditionLabel(cal.equipment_condition) : 'Required, not selected' },
-    ...(eq?.equipment_type === 'load_cell' ? [{ label: 'Resolution', step: 1, state: cfg.resolution?.trim() ? 'ok' : 'missing',
-      detail: cfg.resolution?.trim() ? `${cfg.resolution} ${eq.units ?? ''}` : 'Required, not entered' } as Check] : []),
+    ...(eq?.equipment_type === 'load_cell' ? [{ label: 'Resolution', step: 1, state: !cfg.resolution?.trim() ? 'missing' : resWarn ? 'warn' : 'ok',
+      detail: !cfg.resolution?.trim() ? 'Required, not entered' : resWarn ?? `${cfg.resolution} ${eq.units ?? ''}` } as Check] : []),
     { label: 'Temperature before & after', step: 2, state: !(cal.temperature_c && cal.temperature_after_c) ? 'missing' : tempOff || tempDrift ? 'warn' : 'ok',
       detail: cal.temperature_c && cal.temperature_after_c ? `${cal.temperature_c} °${tu} → ${cal.temperature_after_c} °${tu}${tempOff ? ' · looks unusual, check the units' : tempDrift ? ' · changed a lot during the calibration' : ''}`
         : !cal.temperature_c && !cal.temperature_after_c ? 'Required, not recorded' : cal.temperature_c ? 'After not recorded yet' : 'Before not recorded' },
@@ -114,15 +116,16 @@ export function CalibrationEditor() {
   const cust = custs[0]
   const visit = visits[0]
   const frame = frames[0]
-  const instrument: [string, string | null | undefined][] = !eq ? [] :
+  const instrument: Row[] = !eq ? [] :
     eq.equipment_type === 'crosshead'
       ? [['Machine', joinNonEmpty([eq.model, eq.serial_number && `SN ${eq.serial_number}`], ' · ')], ['Indicating device', joinNonEmpty([eq.indicator_model, eq.indicator_serial && `SN ${eq.indicator_serial}`], ' · ')]]
       : eq.equipment_type === 'load_cell'
-        ? [['Load cell', joinNonEmpty([eq.model, eq.serial_number && `SN ${eq.serial_number}`], ' · ')], ['Capacity', eq.capacity ? `${eq.capacity} ${eq.units ?? ''}` : null], ['Test frame', frame ? joinNonEmpty([frame.model, frame.serial_number && `SN ${frame.serial_number}`], ' · ') : null]]
+        ? [['Load cell', joinNonEmpty([eq.model, eq.serial_number && `SN ${eq.serial_number}`], ' · ')], ['Capacity', eq.capacity ? `${eq.capacity} ${eq.units ?? ''}` : null], ['Test frame', frame ? joinNonEmpty([frame.model, frame.serial_number && `SN ${frame.serial_number}`], ' · ') : null], ...(frame?.indicator_model || frame?.indicator_serial ? [['Indicating device', joinNonEmpty([frame.indicator_model, frame.indicator_serial && `SN ${frame.indicator_serial}`], ' · ')] as Row] : [])]
         : [['Extensometer', joinNonEmpty([eq.model, eq.serial_number && `SN ${eq.serial_number}`], ' · ')], ['Gauge length', eq.gauge_length ? `${eq.gauge_length} ${eq.gauge_length_units ?? ''}` : null]]
 
   // Customer & instrument, like the top of the certificate. Open on Conditions,
   // folded to one line on Data/Notes/Review (smoothly, so nothing jumps).
+  const showSummary = stepView ? (step === 1 && setupDone) || step === 4 : setupDone
   const infoBlock = (
         <div data-info className={cx('border-b transition-colors duration-300', showInfo ? 'border-slate-200' : 'border-transparent')}>
           <div className={cx('grid transition-[grid-template-rows,opacity] duration-300 ease-out', showInfo ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
@@ -130,19 +133,38 @@ export function CalibrationEditor() {
             <div className="relative grid gap-8 py-4 md:grid-cols-2">
               <button type="button" onClick={() => setInfoOpen(false)} tabIndex={showInfo ? 0 : -1}
                 className="absolute right-0 top-4 flex items-center gap-1 text-xs font-medium text-slate-400 hover:text-slate-700">Hide<ChevronDown size={13} className="rotate-180" /></button>
-              <div>
-                <InfoBlock title={eq ? typeLabel(eq.equipment_type) : 'Equipment'} rows={instrument} />
-                <div className="mt-2 flex items-center gap-4 text-xs font-medium">
-                  {eq && <Link to={`/equipment/${eq.id}`} className="text-brand-700 hover:underline">Edit equipment</Link>}
+              <div className="space-y-5">
+                <div>
+                  <InfoBlock title={eq ? typeLabel(eq.equipment_type) : 'Equipment'} groups={[instrument]} />
+                  <div className="mt-2 flex items-center gap-4 text-xs font-medium">
+                    {eq && <Link to={`/equipment/${eq.id}`} className="text-brand-700 hover:underline">Edit equipment</Link>}
+                  </div>
                 </div>
+                {showSummary && eq && (
+                  <InfoBlock title="Setup" groups={[[
+                    ...setupSummary(eq, cfg),
+                    ['Tolerance', `± ${tol}%`],
+                    ...(eq?.equipment_type === 'load_cell' ? [['Method', cfg.method === 'stf' ? 'Set the force' : 'Follow the force'] as Row] : []),
+                    ['Condition', cal.equipment_condition ? <ConditionValue value={cal.equipment_condition} /> : null]
+                  ]]} />
+                )}
               </div>
-              <InfoBlock title="Customer" rows={[
+              <div className="space-y-5">
+              <InfoBlock title="Customer" groups={[[
                 ['Company', cust?.name],
                 ['Address', joinNonEmpty([cust?.address_line1, cust?.city, joinNonEmpty([cust?.state, cust?.postal_code], ' ')], ', ')],
                 ['Location', visit?.location || cust?.location || 'Test Lab'],
                 ['Contact', joinNonEmpty([cust?.contact_name, cust?.phone], ' · ')],
                 ['Email', cust?.email]
-              ]} />
+              ]]} />
+              {showSummary && (
+                <InfoBlock title="Calibration" groups={[[
+                  ['Date', fmtDate(cal.performed_at)],
+                  ['Due date', fmtDate(cal.due_at || autoDue)],
+                  ['Calibrated by', cal.technician_name]
+                ]]} />
+              )}
+              </div>
             </div>
             </div>
           </div>
@@ -150,7 +172,7 @@ export function CalibrationEditor() {
             <div className="overflow-hidden">
             <button type="button" tabIndex={showInfo ? -1 : 0} onClick={() => setInfoOpen(true)} className="group flex w-full items-center gap-2 py-2.5 text-left text-sm text-slate-500">
               <Lock size={11} className="shrink-0 text-slate-300" />
-              <span className="min-w-0 flex-1 truncate">{joinNonEmpty([instrument[0]?.[1], cust?.name, visit?.location || cust?.location || 'Test Lab'], ' · ')}</span>
+              <span className="min-w-0 flex-1 truncate">{joinNonEmpty([instrument[0]?.[1] as string | undefined, cust?.name, visit?.location || cust?.location || 'Test Lab'], ' · ')}</span>
               <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-slate-400 group-hover:text-slate-700">Details<ChevronDown size={13} /></span>
             </button>
             </div>
@@ -380,7 +402,7 @@ export function CalibrationEditor() {
       {stepView && (
         <div className="mt-6 flex items-center justify-between">
           {step > 1 ? <Button variant="secondary" onClick={() => setStep(step - 1)}><ArrowLeft size={15} />Back</Button> : <span />}
-          {step < 4 && <Button onClick={() => setStep(step + 1)}>{step === 1 && !locked ? 'Looks right, continue' : step === 3 ? 'Review' : 'Next'}<ArrowRight size={15} /></Button>}
+          {step > 1 && step < 4 && <Button onClick={() => setStep(step + 1)}>{step === 3 ? 'Review' : 'Next'}<ArrowRight size={15} /></Button>}
         </div>
       )}
       </article>
@@ -391,15 +413,20 @@ export function CalibrationEditor() {
 }
 
 /** One read-only block of the "filled in automatically" panel. */
-function InfoBlock({ title, rows }: { title: string; rows: [string, string | null | undefined][] }) {
+type Row = [string, React.ReactNode]
+
+/** Label/value rows in groups, with a thin line between groups (like the certificate). */
+function InfoBlock({ title, groups }: { title: string; groups: Row[][] }) {
   return (
     <section>
       <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400" title="Filled in automatically"><Lock size={11} className="text-slate-300" />{title}</h3>
-      <dl className="space-y-1 text-sm">
-        {rows.map(([k, v]) => (
-          <div key={k} className="flex gap-3"><dt className="w-28 shrink-0 text-slate-500">{k}</dt><dd className="min-w-0 truncate text-slate-800">{v || '—'}</dd></div>
-        ))}
-      </dl>
+      {groups.filter((g) => g.length).map((g, gi) => (
+        <dl key={gi} className={cx('space-y-1 text-sm', gi > 0 && 'mt-2 border-t border-slate-100 pt-2')}>
+          {g.map(([k, v]) => (
+            <div key={k} className="flex gap-3"><dt className="w-36 shrink-0 text-slate-500">{k}</dt><dd className="min-w-0 truncate text-slate-800">{v || '—'}</dd></div>
+          ))}
+        </dl>
+      ))}
     </section>
   )
 }
@@ -543,6 +570,8 @@ function SetupPanel({ eq, cfg, last, locked, editing, onEdit, onChangeTests, tol
   const withChange = (text: string) => editing && eq.equipment_type !== 'extensometer'
     ? <button type="button" onClick={onChangeTests} className="group inline-flex items-center gap-2">{text}<span className="text-xs font-medium text-brand-700 group-hover:underline">Change…</span></button>
     : text
+  // A little space and a line between groups of rows
+  const gap = <div aria-hidden className="mt-1 h-3 border-t border-slate-200" />
   const row = (label: string, value: React.ReactNode) => (
     <div className="flex items-center justify-between gap-3 px-4 py-2.5">
       <span className="text-xs text-slate-500">{label}</span>
@@ -557,15 +586,17 @@ function SetupPanel({ eq, cfg, last, locked, editing, onEdit, onChangeTests, tol
           {last && <span className="block text-xs text-slate-500">From {fmtDate(last.performed_at)} calibration</span>}
           {missing.length > 0 && <span role="status" className="mt-0.5 block text-xs font-medium text-brand-700">{missing.length} still to fill in</span>}
         </span>
-        {!locked && <button type="button" onClick={() => onEdit(!editing)} className="text-xs font-medium text-brand-700 hover:underline">{editing ? 'Done' : 'Change'}</button>}
+        {!locked && (editing
+          ? <button type="button" onClick={() => onEdit(false)} className="flex items-center gap-1 rounded-md bg-brand-600 px-2.5 py-1 text-xs font-medium text-white shadow-sm hover:bg-brand-700"><CheckCircle2 size={13} />Done</button>
+          : <button type="button" onClick={() => onEdit(true)} className="text-xs font-medium text-brand-700 hover:underline">Change</button>)}
       </div>
       <div className="divide-y divide-slate-100">
-        {row('Condition', (editing || !condition) && !locked
-          ? <ConditionPicker value={condition} onChange={setCondition} />
-          : <ConditionValue value={condition} />)}
         {eq.equipment_type === 'crosshead' && row('Speed', withChange(dirs(plan.speed)))}
         {eq.equipment_type === 'crosshead' && row('Displacement', withChange(dirs(plan.displacement)))}
-        {tests && row('Tests', withChange(tests))}
+        {tests && row(eq.equipment_type === 'load_cell' ? 'Direction' : 'Tests', withChange(tests))}
+      </div>
+      {eq.equipment_type !== 'extensometer' && gap}
+      <div className="divide-y divide-slate-100">
         {eq.equipment_type === 'load_cell' && (() => {
           const units = eq.units ?? ''
           const cap = Number(eq.capacity)
@@ -582,10 +613,15 @@ function SetupPanel({ eq, cfg, last, locked, editing, onEdit, onChangeTests, tol
             {row('Resolution', editing || needResolution
               ? <span className="flex items-center gap-1.5"><ConfigInput value={cfg.resolution} placeholder="Enter" need onSave={(v) => setUnits({ resolution: v || undefined })} />{units}</span>
               : cfg.resolution ? <span>{cfg.resolution} {units}{pctFs && <span className="ml-1 text-xs text-slate-400">({pctFs})</span>}</span> : <span className="text-slate-400">Not set</span>)}
-            {lvf !== null && row('Lowest verified force', <span className="font-medium">{fmtNum(lvf, 4)} {units}</span>)}
-            {row('Method', editing
-              ? <Choice value={cfg.method ?? 'ftf'} options={[['ftf', 'Follow'], ['stf', 'Set']]} onChange={(v) => setUnits({ method: v as CalConfig['method'] })} />
-              : cfg.method === 'stf' ? 'Set the force' : 'Follow the force')}
+            {lvf !== null && row('Lowest verified force', (() => {
+              const warn = resolutionWarning(cfg.resolution, eq.capacity, cfg.verified_capacity)
+              return warn
+                ? <span className="flex flex-col items-end">
+                    <span className="flex items-center gap-1 font-medium text-amber-700"><AlertTriangle size={13} />{fmtNum(lvf, 4)} {units}</span>
+                    <span className="max-w-[190px] text-xs leading-snug text-amber-700">Above the capacity. Check the resolution.</span>
+                  </span>
+                : <span className="font-medium">{fmtNum(lvf, 4)} {units}</span>
+            })())}
           </>
         })()}
         {eq.equipment_type === 'crosshead' && row('Displacement units', editing
@@ -594,8 +630,25 @@ function SetupPanel({ eq, cfg, last, locked, editing, onEdit, onChangeTests, tol
         {eq.equipment_type === 'crosshead' && row('Speed units', editing
           ? <UnitSwitch value={su} suffix="/min" onChange={(u) => setUnits({ speed_units: u })} />
           : `${su}/min`)}
-        {row('Tolerance (± %)', editing ? tolerance : `± ${tol}%`)}
       </div>
+      {eq.equipment_type !== 'extensometer' && gap}
+      <div className="divide-y divide-slate-100">
+        {row('Tolerance (± %)', editing ? tolerance : `± ${tol}%`)}
+        {eq.equipment_type === 'load_cell' && row('Method', editing
+          ? <Choice value={cfg.method ?? 'ftf'} options={[['ftf', 'Follow'], ['stf', 'Set']]} onChange={(v) => setUnits({ method: v as CalConfig['method'] })} />
+          : cfg.method === 'stf' ? 'Set the force' : 'Follow the force')}
+        {row('Condition', (editing || !condition) && !locked
+          ? <ConditionPicker value={condition} onChange={setCondition} />
+          : <ConditionValue value={condition} />)}
+      </div>
+      {editing && !locked && (
+        <div className="border-t border-slate-200 px-4 py-3">
+          <button type="button" onClick={() => onEdit(false)}
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white shadow-sm hover:bg-brand-700">
+            <CheckCircle2 size={15} />Done
+          </button>
+        </div>
+      )}
 
     </aside>
   )

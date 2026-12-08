@@ -58,6 +58,15 @@ export function missingSetup(type: string | null | undefined, condition: string 
   return out
 }
 
+/** Warns when the resolution can't be right: the lowest verified force it gives
+ *  (200 x resolution) is above the force being verified. Null when it looks fine. */
+export function resolutionWarning(resolution: string | undefined, capacity: string | null | undefined, verifiedCapacity?: string): string | null {
+  const lvf = lowestVerifiedForce(resolution)
+  const top = Number(verifiedCapacity || capacity)
+  if (lvf === null || !(top > 0) || lvf <= top) return null
+  return `Lowest verified force (${fmtNum(lvf, 4)}) is above the ${verifiedCapacity ? 'verified' : 'full'} capacity (${fmtNum(top, 4)}). Check the resolution.`
+}
+
 /** ASTM E4 lowest verified force: 200 x the resolution. Null if no valid resolution. */
 export function lowestVerifiedForce(resolution: string | undefined): number | null {
   const r = Number(resolution)
@@ -246,4 +255,43 @@ export const EQUIPMENT_CONDITIONS = [
 
 export function conditionLabel(v: string | null | undefined): string {
   return EQUIPMENT_CONDITIONS.find((c) => c.value === v)?.label ?? '—'
+}
+
+/** Plain-English summary of a calibration setup, e.g. "Speed & displacement · Up & down · in". */
+export function describeSetup(type: string | null | undefined, c: CalConfig): string {
+  const both = (xs: string[] | undefined) => (xs ?? []).map((x) => x[0].toUpperCase() + x.slice(1)).join(' & ')
+  if (type === 'load_cell') return both(c.modes)
+  if (type === 'crosshead') {
+    const p = crossheadPlan(c)
+    const part = (name: string, d: Dir[]) => (d.length ? `${name} ${d.join(' & ')}` : '')
+    return [part('Speed', p.speed), part('Displacement', p.displacement), c.length_units].filter(Boolean).join(' · ')
+  }
+  return ''
+}
+
+/** The setup in words (direction, units, load cell range etc.), for the calibration
+ *  page summary and the certificate header. */
+export function setupSummary(eq: { equipment_type?: string | null; capacity?: string | null; units?: string | null }, cfg: CalConfig): [string, string][] {
+  const dirs = (d: string[]) => d.length ? d.map((x, i) => i ? x : x[0].toUpperCase() + x.slice(1)).join(' & ') : 'Off'
+  if (eq.equipment_type === 'crosshead') {
+    const plan = crossheadPlan(cfg)
+    const lu = cfg.length_units || 'in'
+    return [['Speed', dirs(plan.speed)], ['Displacement', dirs(plan.displacement)], ['Displacement units', lu], ['Speed units', `${cfg.speed_units || lu}/min`]]
+  }
+  if (eq.equipment_type === 'load_cell') {
+    const units = eq.units ?? ''
+    const cap = Number(eq.capacity)
+    const res = Number(cfg.resolution)
+    const pctFs = cfg.resolution && cap > 0 && res > 0 ? ` (${fmtNum((res / cap) * 100, 4)}% FS)` : ''
+    const lvf = lowestVerifiedForce(cfg.resolution)
+    return [
+      ['Direction', describeSetup(eq.equipment_type, cfg) || '—'],
+      ['Verified capacity', `${cfg.verified_capacity || eq.capacity || '—'} ${units}`],
+      ['Range', cfg.range === 'customer_requested' ? 'Customer requested' : 'Full scale'],
+      ['Resolution', cfg.resolution ? `${cfg.resolution} ${units}${pctFs}` : '—'],
+      ['Lowest verified force', lvf !== null ? `${fmtNum(lvf, 4)} ${units}` : '—']
+    ]
+  }
+  const tests = describeSetup(eq.equipment_type, cfg)
+  return tests ? [['Tests', tests]] : []
 }

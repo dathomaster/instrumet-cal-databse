@@ -30,7 +30,38 @@ export interface CalConfig {
   /** Older crosshead format (every test in every direction); still read, and written for older app versions. */
   tests?: ('displacement' | 'speed')[]
   directions?: Dir[]
-  length_units?: 'in' | 'mm' // crosshead: displacement in units, speed in units/min
+  length_units?: 'in' | 'mm' // crosshead: displacement in these units
+  speed_units?: 'in' | 'mm' // crosshead: speed in these units per minute (defaults to length_units)
+  /** Load cell: highest force verified (blank = full capacity) and why. */
+  verified_capacity?: string
+  range?: 'full_scale' | 'customer_requested'
+  /** Load cell: indicator resolution, in the load cell's units. */
+  resolution?: string
+  /** Load cell: follow the force or set the force. */
+  method?: 'ftf' | 'stf'
+}
+
+/** Setup that carries over from one calibration of the same equipment to the next. */
+export const CARRIED_SETUP = ['speed_units', 'verified_capacity', 'range', 'resolution', 'method'] as const
+
+export function carrySetup(config: CalConfig, from: CalConfig): CalConfig {
+  const out: CalConfig = { ...config }
+  for (const k of CARRIED_SETUP) if (out[k] === undefined && from[k] !== undefined) (out as Record<string, unknown>)[k] = from[k]
+  return out
+}
+
+/** Conditions that must be filled in before a calibration can be completed. */
+export function missingSetup(type: string | null | undefined, condition: string | null | undefined, config: CalConfig): ('condition' | 'resolution')[] {
+  const out: ('condition' | 'resolution')[] = []
+  if (!condition) out.push('condition')
+  if (type === 'load_cell' && !config.resolution?.trim()) out.push('resolution')
+  return out
+}
+
+/** ASTM E4 lowest verified force: 200 x the resolution. Null if no valid resolution. */
+export function lowestVerifiedForce(resolution: string | undefined): number | null {
+  const r = Number(resolution)
+  return resolution && Number.isFinite(r) && r > 0 ? 200 * r : null
 }
 
 /** Which directions each crosshead test runs in, from either config format. */
@@ -96,7 +127,7 @@ export function sectionsFor(
       out.push({ key: `displacement_${d}`, title: `Displacement · ${cap(d)}`, kind: 'reading', rows: 5, appliedLabel: 'Applied displacement', readingLabel: 'Actual displacement', units: lu })
     }
     for (const d of order.filter((x) => plan.speed.includes(x))) {
-      out.push({ key: `speed_${d}`, title: `Speed · ${cap(d)}`, kind: 'speed', rows: 5, appliedLabel: 'Target speed', readingLabel: 'Speed', units: `${lu}/min`, lengthUnits: lu })
+      out.push({ key: `speed_${d}`, title: `Speed · ${cap(d)}`, kind: 'speed', rows: 5, appliedLabel: 'Target speed', readingLabel: 'Speed', units: `${config.speed_units || lu}/min`, lengthUnits: config.speed_units || lu })
     }
     return out
   }
@@ -204,3 +235,15 @@ export const standardCategoryLabel = (c: string | null | undefined) => STANDARD_
 
 /** Every calibration is done to this procedure (printed on the certificate and CSV). */
 export const PROCEDURE = 'ASTM E4'
+
+/** Condition of the equipment as found, recorded on each calibration. */
+export const EQUIPMENT_CONDITIONS = [
+  { value: 'good', label: 'Good' },
+  { value: 'fair', label: 'Fair' },
+  { value: 'poor', label: 'Poor' },
+  { value: 'needs_repair', label: 'In Need of Repair' }
+] as const
+
+export function conditionLabel(v: string | null | undefined): string {
+  return EQUIPMENT_CONDITIONS.find((c) => c.value === v)?.label ?? '—'
+}

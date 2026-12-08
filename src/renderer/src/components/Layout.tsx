@@ -8,6 +8,7 @@ import { useMe } from '@/lib/hooks'
 import { useAuth } from '@/lib/auth'
 import { useRows } from '@/lib/useRows'
 import { cx } from './ui'
+import { Avatar } from './Avatar'
 
 const nav = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
@@ -86,15 +87,13 @@ export function Layout() {
         </nav>
         <div className={cx('space-y-3 border-t border-slate-100', compact ? 'flex flex-col items-center px-2 py-4' : 'p-4')}>
           <SyncIndicator compact={compact} />
-          <div className="flex items-center gap-2.5" title={name}>
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-600">
-              {name.slice(0, 2).toUpperCase()}
-            </div>
+          <NavLink to="/settings" className="flex items-center gap-2.5 rounded-lg hover:opacity-80" title={`${name} · your profile`}>
+            <Avatar photo={me?.photo} name={me?.full_name || name} size={32} />
             <div className={cx('min-w-0', compact && 'hidden')}>
               <div className="truncate text-sm font-medium text-slate-800">{name}</div>
               <div className="text-xs capitalize text-slate-500">{me?.role ?? ''}</div>
             </div>
-          </div>
+          </NavLink>
         </div>
       </aside>
       <main className="min-w-0 flex-1 overflow-y-auto">

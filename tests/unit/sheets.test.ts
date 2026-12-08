@@ -95,3 +95,33 @@ describe('crosshead per-test directions', () => {
     expect(crossheadPlan({ tests: ['speed', 'displacement'], directions: ['down'] })).toEqual({ displacement: ['down'], speed: ['down'] })
   })
 })
+
+describe('crosshead units', () => {
+  it('speed can use different units from displacement', () => {
+    const secs = sectionsFor('crosshead', { crosshead: { speed: ['up'], displacement: ['up'] }, length_units: 'in', speed_units: 'mm' }, {})
+    expect(secs.find((s) => s.key === 'displacement_up')?.units).toBe('in')
+    expect(secs.find((s) => s.key === 'speed_up')?.units).toBe('mm/min')
+  })
+  it('speed follows displacement units when not set', () => {
+    const secs = sectionsFor('crosshead', { crosshead: { speed: ['up'], displacement: [] }, length_units: 'mm' }, {})
+    expect(secs[0].units).toBe('mm/min')
+  })
+})
+
+describe('load cell setup carry-over', () => {
+  it('carries verified capacity, range, resolution and method from last time', async () => {
+    const { carrySetup } = await import('../../src/renderer/src/lib/sheets')
+    const last = { modes: ['tension'] as ('tension' | 'compression')[], verified_capacity: '150', range: 'customer_requested' as const, resolution: '0.0075', method: 'stf' as const }
+    expect(carrySetup({ modes: ['compression'] }, last)).toEqual({ modes: ['compression'], verified_capacity: '150', range: 'customer_requested', resolution: '0.0075', method: 'stf' })
+  })
+  it('keeps values already set', async () => {
+    const { carrySetup } = await import('../../src/renderer/src/lib/sheets')
+    expect(carrySetup({ resolution: '0.01' }, { resolution: '0.0075' }).resolution).toBe('0.01')
+  })
+  it('lowest verified force is 200 x resolution', async () => {
+    const { lowestVerifiedForce } = await import('../../src/renderer/src/lib/sheets')
+    expect(lowestVerifiedForce('0.0075')).toBeCloseTo(1.5)
+    expect(lowestVerifiedForce('')).toBeNull()
+    expect(lowestVerifiedForce('abc')).toBeNull()
+  })
+})

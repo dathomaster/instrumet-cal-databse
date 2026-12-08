@@ -1,6 +1,6 @@
 import { memo, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Calendar, CheckCircle2, ClipboardCheck, FileText, MapPin, Phone, Plus, RotateCcw, User } from 'lucide-react'
+import { Calendar, CheckCircle2, ClipboardCheck, FileText, MapPin, Phone, Plus, RotateCcw } from 'lucide-react'
 import { useRows } from '@/lib/useRows'
 import { Badge, Button, Card, CardHeader, EmptyState, PageHeader, td, th } from '@/components/ui'
 import { BackLink } from '@/components/BackLink'
@@ -12,8 +12,10 @@ import { dateOnly, joinNonEmpty, todayISO } from '@/lib/format'
 import { deleteVisit, setVisitStatus } from '@/lib/calibrationActions'
 import { equipmentLabel } from '@/lib/sheets'
 import type { Customer, Visit } from '@/powersync/AppSchema'
+import { EquipmentArt } from '@/components/EquipmentArt'
+import { TechName, TechnicianAvatar } from '@/components/Avatar'
 
-interface CalRow { id: string; status: string; result: string | null; performed_at: string; certificate_number: string | null; technician_name: string | null; equipment_type: string; model: string | null; serial_number: string | null; description: string | null }
+interface CalRow { id: string; status: string; result: string | null; performed_at: string; certificate_number: string | null; technician_name: string | null; technician_photo: string | null; equipment_type: string; model: string | null; serial_number: string | null; description: string | null }
 
 export function VisitDetail() {
   const { id = '' } = useParams()
@@ -26,7 +28,7 @@ export function VisitDetail() {
   const { data: custs } = useRows<Customer & { id: string }>('SELECT * FROM customers WHERE id = ?', [v?.customer_id ?? ''])
   const c = custs[0]
   const { data: cals } = useRows<CalRow>(
-    `SELECT k.id, k.status, k.result, k.performed_at, k.certificate_number, k.technician_name,
+    `SELECT k.id, k.status, k.result, k.performed_at, k.certificate_number, k.technician_name, (SELECT photo FROM org_members m WHERE m.user_id = k.technician_id) AS technician_photo,
             e.equipment_type, e.model, e.serial_number, e.description
      FROM calibrations k JOIN equipment e ON e.id = k.equipment_id
      WHERE k.visit_id = ? ORDER BY k.created_at`,
@@ -66,7 +68,7 @@ export function VisitDetail() {
           <AutoInput {...V} field="visit_date" value={dateOnly(v.visit_date) || todayISO()} type="date" required aria-label="Visit date" className="w-36" /></label>
         <label className="flex items-center gap-1.5" title="Location"><MapPin size={15} className="text-slate-400" />
           <AutoInput {...V} field="location" value={v.location} placeholder="Test Lab" aria-label="Location" className="w-36" /></label>
-        <label className="flex items-center gap-1.5" title="Technician"><User size={15} className="text-slate-400" />
+        <label className="flex items-center gap-1.5" title="Technician"><TechnicianAvatar userId={v.technician_id} name={v.technician_name} size={20} />
           <AutoInput {...V} field="technician_name" value={v.technician_name} aria-label="Technician" className="w-40" /></label>
         {c && (
           <Link to={`/customers/${c.id}`} className="ml-auto flex items-center gap-1.5 text-slate-500 hover:text-brand-700" title="Customer details">
@@ -107,9 +109,9 @@ const VisitCalRow = memo(function VisitCalRow({ k }: { k: CalRow }) {
   const nav = useNavigate()
   return (
     <tr className="cursor-pointer hover:bg-slate-50" onClick={() => nav(`/calibrations/${k.id}`)}>
-      <td className={td}><Link to={`/calibrations/${k.id}`} className="font-medium text-slate-800">{equipmentLabel(k)}</Link></td>
+      <td className={td}><Link to={`/calibrations/${k.id}`} className="flex items-center gap-2.5 font-medium text-slate-800"><EquipmentArt type={k.equipment_type} />{equipmentLabel(k)}</Link></td>
       <td className={`${td} font-mono text-xs text-slate-600`}>{k.certificate_number}</td>
-      <td className={`${td} text-slate-600`}>{k.technician_name || '—'}</td>
+      <td className={`${td} text-slate-600`}><TechName name={k.technician_name} photo={k.technician_photo} /></td>
       <td className={td}>{k.status === 'draft' ? <span className="text-xs font-medium text-sky-700">In progress</span> : <ResultBadge result={k.result} />}</td>
     </tr>
   )

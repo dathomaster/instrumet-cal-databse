@@ -5,8 +5,9 @@ import { useRows } from '@/lib/useRows'
 import { Badge, Button, Card, EmptyState, PageHeader, SearchInput, cx, td, th } from '@/components/ui'
 import { fmtDate, joinNonEmpty } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
+import { TechName } from '@/components/Avatar'
 
-interface Row { id: string; visit_date: string; location: string | null; status: string; technician_name: string | null; customer_name: string; cal_count: number; draft_count: number }
+interface Row { id: string; visit_date: string; location: string | null; status: string; technician_name: string | null; technician_photo: string | null; customer_name: string; cal_count: number; draft_count: number }
 
 export function Visits() {
   const [params, setParams] = useSearchParams()
@@ -17,7 +18,7 @@ export function Visits() {
   const nav = useNavigate()
   // Your most recent open visit: shown on its own at the top
   const { data: mine } = useRows<Row & { city: string | null; state: string | null }>(
-    `SELECT v.id, v.visit_date, v.location, v.status, v.technician_name, c.name AS customer_name, c.city, c.state,
+    `SELECT v.id, v.visit_date, v.location, v.status, v.technician_name, (SELECT photo FROM org_members m WHERE m.user_id = v.technician_id) AS technician_photo, c.name AS customer_name, c.city, c.state,
        (SELECT count(*) FROM calibrations k WHERE k.visit_id = v.id) AS cal_count,
        (SELECT count(*) FROM calibrations k WHERE k.visit_id = v.id AND k.status = 'draft') AS draft_count
      FROM visits v JOIN customers c ON c.id = v.customer_id
@@ -27,7 +28,7 @@ export function Visits() {
   )
   const current = mine[0]
   const { data, isLoading } = useRows<Row>(
-    `SELECT v.id, v.visit_date, v.location, v.status, v.technician_name, c.name AS customer_name,
+    `SELECT v.id, v.visit_date, v.location, v.status, v.technician_name, (SELECT photo FROM org_members m WHERE m.user_id = v.technician_id) AS technician_photo, c.name AS customer_name,
        (SELECT count(*) FROM calibrations k WHERE k.visit_id = v.id) AS cal_count,
        (SELECT count(*) FROM calibrations k WHERE k.visit_id = v.id AND k.status = 'draft') AS draft_count
      FROM visits v JOIN customers c ON c.id = v.customer_id
@@ -87,7 +88,7 @@ const VisitRow = memo(function VisitRow({ v, current }: { v: Row; current: boole
       <td className={`${td} text-slate-700`}>{v.customer_name}</td>
       <td className={`${td} text-slate-600`}>{v.location || '—'}</td>
       <td className={`${td} text-slate-600`}>{v.cal_count}{v.draft_count > 0 && <span className="ml-2 text-xs text-sky-700">{v.draft_count} in progress</span>}</td>
-      <td className={`${td} text-slate-600`}>{v.technician_name || '—'}</td>
+      <td className={`${td} text-slate-600`}><TechName name={v.technician_name} photo={v.technician_photo} /></td>
       <td className={td}>{v.status === 'completed' ? <Badge tone="green">Completed</Badge> : current ? <Badge tone="blue">Current</Badge> : <Badge tone="blue">Open</Badge>}</td>
     </tr>
   )

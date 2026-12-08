@@ -69,7 +69,7 @@ export function Select({ className, children, ...props }: SelectHTMLAttributes<H
   )
 }
 
-export function Field({ label, children, className, hint }: { label: string; children: ReactNode; className?: string; hint?: ReactNode }) {
+export function Field({ label, children, className, hint }: { label: ReactNode; children: ReactNode; className?: string; hint?: ReactNode }) {
   return (
     <label className={cx('block', className)}>
       <span className="mb-1 block text-xs font-medium text-slate-600">{label}</span>

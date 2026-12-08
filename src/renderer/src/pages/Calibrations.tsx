@@ -6,8 +6,10 @@ import { Card, EmptyState, PageHeader, SearchInput, td, th, cx } from '@/compone
 import { ResultBadge } from '@/components/DueBadge'
 import { fmtDate } from '@/lib/format'
 import { equipmentLabel } from '@/lib/sheets'
+import { EquipmentArt } from '@/components/EquipmentArt'
+import { TechName } from '@/components/Avatar'
 
-interface Row { id: string; certificate_number: string | null; performed_at: string; status: string; result: string | null; equipment_type: string; model: string | null; technician_name: string | null; description: string; serial_number: string | null; customer_name: string }
+interface Row { id: string; certificate_number: string | null; performed_at: string; status: string; result: string | null; equipment_type: string; model: string | null; technician_name: string | null; technician_photo: string | null; description: string; serial_number: string | null; customer_name: string }
 
 export function Calibrations() {
   const [params, setParams] = useSearchParams()
@@ -15,7 +17,7 @@ export function Calibrations() {
   const [q, setQ] = useState('')
   const like = `%${q.trim()}%`
   const { data, isLoading } = useRows<Row>(
-    `SELECT k.id, k.certificate_number, k.performed_at, k.status, k.result, k.technician_name,
+    `SELECT k.id, k.certificate_number, k.performed_at, k.status, k.result, k.technician_name, (SELECT photo FROM org_members m WHERE m.user_id = k.technician_id) AS technician_photo,
             e.equipment_type, e.model, e.description, e.serial_number, c.name AS customer_name
      FROM calibrations k JOIN equipment e ON e.id = k.equipment_id JOIN customers c ON c.id = k.customer_id
      WHERE (? = '' OR k.status = ?)
@@ -57,8 +59,8 @@ const CalibrationRow = memo(function CalibrationRow({ k }: { k: Row }) {
     <tr className="cursor-pointer hover:bg-slate-50" onClick={() => nav(`/calibrations/${k.id}`)}>
       <td className={`${td} whitespace-nowrap`}>{fmtDate(k.performed_at)}</td>
       <td className={`${td} font-mono text-xs`}><Link to={`/calibrations/${k.id}`} className="text-slate-700">{k.certificate_number}</Link></td>
-      <td className={td}><div className="font-medium text-slate-800">{equipmentLabel(k)}</div><div className="text-xs text-slate-500">{k.customer_name}{k.serial_number ? ` · S/N ${k.serial_number}` : ''}</div></td>
-      <td className={`${td} text-slate-600`}>{k.technician_name || '—'}</td>
+      <td className={td}><div className="flex items-center gap-2.5"><EquipmentArt type={k.equipment_type} size={30} /><div><div className="font-medium text-slate-800">{equipmentLabel(k)}</div><div className="text-xs text-slate-500">{k.customer_name}{k.serial_number ? ` · S/N ${k.serial_number}` : ''}</div></div></div></td>
+      <td className={`${td} text-slate-600`}><TechName name={k.technician_name} photo={k.technician_photo} /></td>
       {k.status === 'draft' ? (
         <td className={td}><span className="text-xs font-medium text-sky-700">Draft</span></td>
       ) : (

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { addDays, dateOnly, daysUntil, dueState, newCertificateNumber, num, standardValidOn } from '@/lib/format'
+import { addDays, dateOnly, daysUntil, dueState, initials, newCertificateNumber, num, standardValidOn } from '@/lib/format'
 
 describe('dates', () => {
   beforeEach(() => vi.useFakeTimers())
@@ -70,5 +70,16 @@ describe('standardValidOn', () => {
   it('treats a missing due date as valid', () => {
     expect(standardValidOn(null, '2026-12-05')).toBe(true)
     expect(standardValidOn('', '2026-12-05')).toBe(true)
+  })
+})
+
+describe('certificate numbers use the technician initials', () => {
+  it('starts with the initials', () => {
+    expect(newCertificateNumber('Thomas Metzger')).toMatch(/^TM-\d{8}-[0-9A-Z]{4}$/)
+  })
+  it('falls back to CAL without a name', () => {
+    expect(initials(null)).toBe('CAL')
+    expect(initials('tom@example.com')).toBe('CAL')
+    expect(initials('Mary Ann Lee-Smith')).toBe('MAL')
   })
 })

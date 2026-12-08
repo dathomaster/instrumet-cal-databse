@@ -62,10 +62,19 @@ export function num(v: string | number | null | undefined): number | null {
   return Number.isFinite(n) ? n : null
 }
 
-export function newCertificateNumber(): string {
+/** Technician's initials for certificate numbers, e.g. "Thomas Metzger" -> "TM".
+ *  Falls back to "CAL" when there is no usable name (e.g. only an email). */
+export function initials(name: string | null | undefined): string {
+  if (!name || name.includes('@')) return 'CAL'
+  const letters = name.trim().split(/\s+/).map((w) => w.replace(/[^A-Za-z]/g, '')[0]).filter(Boolean)
+  return letters.length ? letters.slice(0, 3).join('').toUpperCase() : 'CAL'
+}
+
+/** e.g. "TM-20261205-P7FD": technician initials, date, random suffix. */
+export function newCertificateNumber(techName?: string | null): string {
   const d = todayISO().replace(/-/g, '')
-  const r = Math.random().toString(36).slice(2, 6).toUpperCase()
-  return `CAL-${d}-${r}`
+  const r = Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, '0')
+  return `${initials(techName)}-${d}-${r}`
 }
 
 export function joinNonEmpty(parts: (string | null | undefined)[], sep = ', '): string {

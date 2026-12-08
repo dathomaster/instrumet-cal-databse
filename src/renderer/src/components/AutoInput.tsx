@@ -44,6 +44,11 @@ function useAutoSave({ table, rowId, field, value, required }: Common) {
 
 const base = 'w-full rounded-md border border-transparent bg-transparent px-2 py-1.5 text-sm hover:border-slate-200 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 disabled:hover:border-transparent disabled:text-slate-700'
 
+// A clear input box that stands out on a white page
+const box = 'w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.08)] hover:border-slate-400 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 disabled:bg-slate-100 disabled:text-slate-600 disabled:hover:border-slate-300'
+
+// Fill-in-the-blank look for document-style pages: just a line to write on
+
 export function AutoInput({ table, rowId, field, value, required, className, boxed, ...props }: Common & { boxed?: boolean } & Omit<InputHTMLAttributes<HTMLInputElement>, 'value'>) {
   const bind = useAutoSave({ table, rowId, field, value, required })
   return (
@@ -51,12 +56,12 @@ export function AutoInput({ table, rowId, field, value, required, className, box
       {...props}
       {...bind}
       onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
-      className={cx(base, boxed && 'border-slate-300 bg-white shadow-xs', className)}
+      className={cx(boxed ? box : base, className)}
     />
   )
 }
 
 export function AutoTextarea({ table, rowId, field, value, className, ...props }: Common & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value'>) {
   const bind = useAutoSave({ table, rowId, field, value })
-  return <textarea rows={3} {...props} {...bind} className={cx(base, 'border-slate-300 bg-white shadow-xs', className)} />
+  return <textarea rows={3} {...props} {...bind} className={cx(box, className)} />
 }

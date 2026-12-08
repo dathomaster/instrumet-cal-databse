@@ -7,6 +7,7 @@ import { StandardForm } from '@/components/forms'
 import { fmtDate, joinNonEmpty } from '@/lib/format'
 import { STANDARD_CATEGORIES } from '@/lib/sheets'
 import type { ReferenceStandard } from '@/powersync/AppSchema'
+import { EquipmentArt } from '@/components/EquipmentArt'
 
 type Std = ReferenceStandard & { id: string }
 
@@ -34,7 +35,7 @@ export function Standards() {
           if (rows.length === 0 && (cat.value === '' || q)) return null
           return (
             <Card key={cat.value} className="mb-6">
-              <CardHeader title={cat.label} subtitle={`${rows.length} standard${rows.length === 1 ? '' : 's'}`} />
+              <CardHeader title={<span className="flex items-center gap-2.5">{cat.value && <EquipmentArt type={cat.value} size={30} />}{cat.label}</span>} subtitle={`${rows.length} standard${rows.length === 1 ? '' : 's'}`} />
               {rows.length === 0 ? <p className="px-5 py-4 text-sm text-slate-500">None yet.</p> : (
                 <table className="w-full">
                   <thead className="bg-slate-50/60"><tr><th className={th}>Name</th><th className={th}>Serial</th><th className={th}>Certificate</th><th className={th}>Calibrated</th><th className={th}>Status</th><th className={th}></th></tr></thead>

@@ -6,8 +6,9 @@ import { Button, cx } from '@/components/ui'
 import { desktop } from '@/lib/desktop'
 import { fmtDate, joinNonEmpty, num } from '@/lib/format'
 import { sectionsOf, type StandardSnapshot } from '@/lib/calibrationActions'
-import { DEFAULT_TOLERANCE_PCT, PROCEDURE, evaluateRow, fmtNum, fmtPct, typeLabel, withinTolerance } from '@/lib/sheets'
+import { DEFAULT_TOLERANCE_PCT, PROCEDURE, evaluateRow, fmtNum, fmtPct, typeLabel, withinTolerance, conditionLabel } from '@/lib/sheets'
 import type { Calibration, CalibrationPoint, Customer, Equipment, ReferenceStandard, Visit } from '@/powersync/AppSchema'
+import { TechnicianPhoto } from '@/components/Avatar'
 
 const pf = (ok: boolean | null) => (ok === null ? '' : ok ? 'Pass' : 'Fail')
 
@@ -83,7 +84,7 @@ export function Certificate({ calId, thumbnail }: { calId?: string; thumbnail?: 
 
       <div className="mt-5 grid grid-cols-4 gap-4 rounded-lg bg-slate-50 p-3">
         {[['Calibration date', fmtDate(cal.performed_at)], ['Due date', fmtDate(cal.due_at)], ['Tolerance', `± ${tol}%`], ['Result', (cal.result ?? '—').toUpperCase()],
-          ['Procedure', cal.procedure || PROCEDURE], ['Temp before', cal.temperature_c ? `${cal.temperature_c} °C` : '—'], ['Temp after', cal.temperature_after_c ? `${cal.temperature_after_c} °C` : '—'], ['Technician', cal.technician_name || '—']].map(([k, v]) => (
+          ['Procedure', cal.procedure || PROCEDURE], ['Before temp', cal.temperature_c ? `${cal.temperature_c} °${cal.temperature_units === 'C' ? 'C' : 'F'}` : '—'], ['After temp', cal.temperature_after_c ? `${cal.temperature_after_c} °${cal.temperature_units === 'C' ? 'C' : 'F'}` : '—'], ['Technician', cal.technician_name || '—'], ['Condition', conditionLabel(cal.equipment_condition)]].map(([k, v]) => (
           <div key={k}><div className="text-xs text-slate-500">{k}</div><div className="font-semibold">{v}</div></div>
         ))}
       </div>
@@ -134,10 +135,10 @@ export function Certificate({ calId, thumbnail }: { calId?: string; thumbnail?: 
         </tbody></table>
       )}
 
-      {cal.notes && (<><h3 className="mb-1 mt-6 text-xs font-semibold uppercase tracking-wide text-slate-500">Remarks</h3><p className="whitespace-pre-wrap">{cal.notes}</p></>)}
+      {cal.notes && (<><h3 className="mb-1 mt-6 text-xs font-semibold uppercase tracking-wide text-slate-500">Notes</h3><p className="whitespace-pre-wrap">{cal.notes}</p></>)}
 
       <div className="mt-12 grid grid-cols-2 gap-12">
-        <div className="border-t border-slate-400 pt-1 text-xs text-slate-500">Calibrated by: {cal.technician_name}</div>
+        <div className="flex items-end gap-3"><TechnicianPhoto userId={cal.technician_id} name={cal.technician_name} /><div className="flex-1 border-t border-slate-400 pt-1 text-xs text-slate-500">Calibrated by: {cal.technician_name}</div></div>
         <div className="border-t border-slate-400 pt-1 text-xs text-slate-500">Approved by</div>
       </div>
     </div>

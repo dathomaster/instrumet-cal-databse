@@ -18,6 +18,7 @@ const org_members = new Table(
     org_id: column.text,
     user_id: column.text,
     full_name: column.text,
+    photo: column.text, // small JPEG data URL, shown on certificates and reports
     email: column.text,
     role: column.text,
     created_at: column.text,
@@ -130,6 +131,8 @@ const calibrations = new Table(
     procedure: column.text,
     temperature_c: column.text,
     temperature_after_c: column.text,
+    temperature_units: column.text, // 'F' (default for new calibrations) or 'C'
+    equipment_condition: column.text, // good | fair | poor | needs_repair
     humidity_pct: column.text,
     status: column.text, // draft | completed
     standards_used: column.text,

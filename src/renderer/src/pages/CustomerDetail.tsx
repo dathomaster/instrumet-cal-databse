@@ -11,6 +11,7 @@ import { deleteCustomer } from '@/lib/calibrationActions'
 import { fmtDate, joinNonEmpty } from '@/lib/format'
 import { typeLabel } from '@/lib/sheets'
 import type { Customer, Equipment } from '@/powersync/AppSchema'
+import { EquipmentArt } from '@/components/EquipmentArt'
 
 type Eq = Equipment & { id: string }
 interface VisitRow { id: string; visit_date: string; location: string | null; status: string; cal_count: number }
@@ -117,7 +118,7 @@ const EquipmentRow = memo(function EquipmentRow({ e }: { e: Eq }) {
         <Link to={`/equipment/${e.id}`} className="font-medium text-slate-800">{e.description || e.model || typeLabel(e.equipment_type)}</Link>
         {e.capacity && <div className="text-xs text-slate-500">{e.capacity} {e.units}</div>}
       </td>
-      <td className={`${td} text-slate-600`}>{typeLabel(e.equipment_type)}</td>
+      <td className={`${td} text-slate-600`}><span className="flex items-center gap-2"><EquipmentArt type={e.equipment_type} size={24} />{typeLabel(e.equipment_type)}</span></td>
       <td className={`${td} font-mono text-xs text-slate-600`}>{e.serial_number || '—'}</td>
       <td className={`${td} text-slate-600`}>{fmtDate(e.last_calibrated_at)}</td>
       <td className={td}>{e.status === 'active' ? <DueBadge date={e.next_due_at} /> : <span className="text-xs capitalize text-slate-500">{e.status?.replace(/_/g, ' ')}</span>}</td>

@@ -7,6 +7,7 @@ import { DueBadge } from '@/components/DueBadge'
 import { EquipmentForm } from '@/components/forms'
 import { addDays, DUE_SOON_DAYS, todayISO } from '@/lib/format'
 import { EQUIPMENT_TYPES, typeLabel } from '@/lib/sheets'
+import { EquipmentArt } from '@/components/EquipmentArt'
 
 interface Row { id: string; description: string | null; equipment_type: string; model: string | null; serial_number: string | null; capacity: string | null; units: string | null; next_due_at: string | null; status: string; customer_name: string }
 
@@ -79,7 +80,7 @@ const EquipmentRow = memo(function EquipmentRow({ e }: { e: Row }) {
         <Link to={`/equipment/${e.id}`} className="font-medium text-slate-800">{e.description || e.model || typeLabel(e.equipment_type)}</Link>
         {e.capacity && <div className="text-xs text-slate-500">{e.capacity} {e.units}</div>}
       </td>
-      <td className={`${td} text-slate-600`}>{typeLabel(e.equipment_type)}</td>
+      <td className={`${td} text-slate-600`}><span className="flex items-center gap-2"><EquipmentArt type={e.equipment_type} size={24} />{typeLabel(e.equipment_type)}</span></td>
       <td className={`${td} text-slate-600`}>{e.customer_name}</td>
       <td className={`${td} font-mono text-xs text-slate-600`}>{e.serial_number || '—'}</td>
       <td className={td}>{e.status === 'active' ? <DueBadge date={e.next_due_at} /> : <span className="text-xs capitalize text-slate-500">{e.status.replace(/_/g, ' ')}</span>}</td>

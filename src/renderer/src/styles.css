@@ -7,6 +7,11 @@
   --color-brand-500: #3b82f6;
   --color-brand-600: #2563eb;
   --color-brand-700: #1d4ed8;
+  --animate-needs: needs 2.2s ease-in-out infinite;
+  @keyframes needs {
+    0%, 100% { box-shadow: 0 0 0 0 rgb(37 99 235 / 0); }
+    50% { box-shadow: 0 0 0 4px rgb(37 99 235 / 0.14); }
+  }
 }
 
 html, body, #root { height: 100%; }

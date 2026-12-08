@@ -1,7 +1,7 @@
 import type { Transaction } from '@powersync/web'
 import { db } from '@/powersync/db'
 import { addDays, dateOnly, newCertificateNumber, nowISO, todayISO } from './format'
-import { DEFAULT_TOLERANCE_PCT, PROCEDURE, isIncomplete, overallResult, parseConfig, sectionsFor, type CalConfig, type RowValues, type SectionDef } from './sheets'
+import { DEFAULT_TOLERANCE_PCT, PROCEDURE, carrySetup, missingSetup, isIncomplete, overallResult, parseConfig, sectionsFor, type CalConfig, type RowValues, type SectionDef } from './sheets'
 import type { Calibration, CalibrationPoint, Customer, Equipment, ReferenceStandard, Visit } from '@/powersync/AppSchema'
 
 type WithId<T> = T & { id: string }
@@ -48,13 +48,16 @@ export async function startCalibration(visitId: string, equipmentId: string, con
       [equipmentId]
     )
     const performedOn = dateOnly(visit.visit_date) || todayISO()
+    // Units, resolution, method etc. carry over from last time (the start dialog only sets tests and length units)
+    const lastCfg = parseConfig(last?.config)
+    config = carrySetup(config, lastCfg)
     await tx.execute(
       `INSERT INTO calibrations (id, org_id, customer_id, equipment_id, visit_id, config, tolerance_pct, technician_id,
-         technician_name, certificate_number, performed_at, procedure, standards_used, status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`,
+         technician_name, certificate_number, performed_at, procedure, standards_used, temperature_units, equipment_condition, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'F', ?, 'draft', ?, ?)`,
       [id, eq.org_id, visit.customer_id, eq.id, visit.id, JSON.stringify(config), last?.tolerance_pct ?? DEFAULT_TOLERANCE_PCT,
-        tech.userId, tech.name, newCertificateNumber(), performedOn, PROCEDURE,
-        '[]', now, now]
+        tech.userId, tech.name, newCertificateNumber(tech.name), performedOn, PROCEDURE,
+        '[]', last?.equipment_condition ?? null, now, now]
     )
     const prior = last
       ? await tx.getAll<WithId<CalibrationPoint>>('SELECT section, seq, nominal FROM calibration_points WHERE calibration_id = ?', [last.id])
@@ -71,6 +74,45 @@ export async function startCalibration(visitId: string, equipmentId: string, con
     }
   })
   return id
+}
+
+/** Does this line hold anything the technician typed (beyond a blank row)? */
+export function hasReadings(p: RowValues): boolean {
+  return [p.run1, p.run2, p.run1_time, p.run1_distance, p.run2_time, p.run2_distance].some((v) => v !== null && v !== undefined && String(v).trim() !== '')
+}
+
+/** Change a draft's setup (directions / tests / units). Sheets that stay keep
+ *  their lines; sheets no longer wanted are deleted with their lines; new sheets
+ *  get blank lines (applied values copied from the last completed calibration). */
+export async function changeCalibrationSetup(calId: string, config: CalConfig): Promise<void> {
+  const now = nowISO()
+  await db.writeTransaction(async (tx) => {
+    const cal = await tx.get<WithId<Calibration>>('SELECT * FROM calibrations WHERE id = ?', [calId])
+    if (cal.status === 'completed') throw new Error('Reopen the calibration before changing its setup.')
+    const eq = await tx.get<WithId<Equipment>>('SELECT * FROM equipment WHERE id = ?', [cal.equipment_id])
+    const cur = parseConfig(cal.config)
+    config = carrySetup({ ...config, length_units: cur.length_units ?? config.length_units, speed_units: cur.speed_units ?? config.speed_units }, cur)
+    const keep = new Set(sectionsFor(eq.equipment_type, config, eq).map((s) => s.key))
+    const existing = await tx.getAll<{ id: string; section: string }>('SELECT id, section FROM calibration_points WHERE calibration_id = ?', [calId])
+    for (const p of existing) if (!keep.has(p.section)) await tx.execute('DELETE FROM calibration_points WHERE id = ?', [p.id])
+    const have = new Set(existing.map((p) => p.section))
+    const last = await tx.getOptional<{ id: string }>(
+      `SELECT id FROM calibrations WHERE equipment_id = ? AND id != ? AND status = 'completed'
+       ORDER BY substr(performed_at, 1, 10) DESC, created_at DESC LIMIT 1`, [eq.id, calId])
+    const prior = last ? await tx.getAll<{ section: string; seq: number; nominal: string | null }>('SELECT section, seq, nominal FROM calibration_points WHERE calibration_id = ?', [last.id]) : []
+    const priorNominal = new Map(prior.map((p) => [`${p.section}#${p.seq}`, p.nominal]))
+    for (const s of sectionsFor(eq.equipment_type, config, eq)) {
+      if (have.has(s.key)) continue
+      for (let seq = 1; seq <= s.rows; seq++) {
+        await tx.execute(
+          `INSERT INTO calibration_points (id, org_id, calibration_id, section, seq, nominal, created_at, updated_at)
+           VALUES (uuid(), ?, ?, ?, ?, ?, ?, ?)`,
+          [eq.org_id, calId, s.key, seq, priorNominal.get(`${s.key}#${seq}`) ?? null, now, now]
+        )
+      }
+    }
+    await tx.execute('UPDATE calibrations SET config = ?, updated_at = ? WHERE id = ?', [JSON.stringify(config), now, calId])
+  })
 }
 
 /** Snapshot of a reference standard stored on a completed calibration. */
@@ -118,6 +160,8 @@ export async function completeCalibration(calId: string): Promise<'pass' | 'fail
   await db.writeTransaction(async (tx) => {
     const cal = await tx.get<WithId<Calibration>>('SELECT * FROM calibrations WHERE id = ?', [calId])
     const eq = await tx.get<WithId<Equipment>>('SELECT * FROM equipment WHERE id = ?', [cal.equipment_id])
+    const missing = missingSetup(eq.equipment_type, cal.equipment_condition, parseConfig(cal.config))
+    if (missing.length) throw new Error(`Fill in ${missing.join(' and ')} before completing.`)
     const rows = await tx.getAll<WithId<CalibrationPoint>>('SELECT * FROM calibration_points WHERE calibration_id = ?', [calId])
     result = overallResult(rows, sectionsOf(cal, eq), Number(cal.tolerance_pct ?? DEFAULT_TOLERANCE_PCT))
     const performed = dateOnly(cal.performed_at) || todayISO()

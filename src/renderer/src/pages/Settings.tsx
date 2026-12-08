@@ -15,6 +15,7 @@ import { db } from '@/powersync/db'
 import { setPref, usePref } from '@/lib/prefs'
 import { Segmented } from '@/components/Segmented'
 import type { OrgMember, UploadError } from '@/powersync/AppSchema'
+import { Avatar, PhotoPicker } from '@/components/Avatar'
 
 export function Settings() {
   const { me } = useMe()
@@ -36,6 +37,7 @@ export function Settings() {
         <Card>
           <CardHeader title="Your profile" />
           <div className="space-y-4 p-5">
+            {me && <PhotoPicker memberId={me.id} photo={me.photo} name={me.full_name} />}
             {me && <Field label="Name (appears on certificates)"><AutoInput table="org_members" rowId={me.id} field="full_name" value={me.full_name} boxed /></Field>}
             <Field label="Email"><div className="px-1 text-sm text-slate-700">{user?.email}</div></Field>
             <Field label="Role"><div className="px-1 text-sm capitalize text-slate-700">{me?.role}</div></Field>
@@ -134,7 +136,7 @@ export function Settings() {
 const MemberRow = memo(function MemberRow({ m, isAdmin, currentUserId }: { m: OrgMember & { id: string }; isAdmin: boolean; currentUserId?: string }) {
   return (
     <tr>
-      <td className={`${td} font-medium text-slate-800`}>{m.full_name || '—'}{m.user_id === currentUserId && <span className="ml-2 text-xs text-slate-400">(you)</span>}</td>
+      <td className={`${td} font-medium text-slate-800`}><span className="flex items-center gap-2.5"><Avatar photo={m.photo} name={m.full_name} size={28} />{m.full_name || '—'}{m.user_id === currentUserId && <span className="text-xs text-slate-400">(you)</span>}</span></td>
       <td className={`${td} text-slate-600`}>{m.email}</td>
       <td className={td}>
         {m.role === 'pending' ? (
@@ -179,7 +181,7 @@ function LayoutCard() {
           options={[{ value: 'page', label: 'One page' }, { value: 'steps', label: 'Step by step' }]}
         />
         <p>{layout === 'steps'
-          ? 'Calibrations show one part at a time (Conditions, Readings, Standards, Remarks, Review) with Back and Next.'
+          ? 'Calibrations show one part at a time (Conditions, Data, Notes, Review) with Back and Next.'
           : 'Calibrations show every part on one scrolling page.'}</p>
       </div>
     </Card>

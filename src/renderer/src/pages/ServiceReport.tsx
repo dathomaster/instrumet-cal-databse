@@ -8,6 +8,7 @@ import { desktop } from '@/lib/desktop'
 import { fmtDate, joinNonEmpty } from '@/lib/format'
 import { typeLabel } from '@/lib/sheets'
 import type { Customer, Visit } from '@/powersync/AppSchema'
+import { TechnicianAvatar, TechnicianPhoto } from '@/components/Avatar'
 
 interface Row { id: string; status: string; result: string | null; performed_at: string; certificate_number: string | null; equipment_type: string; model: string | null; serial_number: string | null; capacity: string | null; units: string | null }
 
@@ -65,7 +66,7 @@ export function ServiceReport() {
             <div>{c?.contact_name || '—'}</div>
             <div>{c?.phone}</div>
             <div>{c?.email}</div>
-            <div className="mt-1 text-slate-600">Technician: {v.technician_name || '—'}</div>
+            <div className="mt-1 flex items-center gap-1.5 text-slate-600">Technician: <TechnicianAvatar userId={v.technician_id} name={v.technician_name} size={20} />{v.technician_name || '—'}</div>
           </section>
         </div>
 
@@ -99,7 +100,7 @@ export function ServiceReport() {
         <p className="hidden min-h-16 whitespace-pre-wrap print:block" data-testid="report-notes">{v.notes || 'None noted.'}</p>
 
         <div className="mt-12 grid grid-cols-2 gap-12">
-          <div className="border-t border-slate-400 pt-1 text-xs text-slate-500">Technician: {v.technician_name}</div>
+          <div className="flex items-end gap-3"><TechnicianPhoto userId={v.technician_id} name={v.technician_name} /><div className="flex-1 border-t border-slate-400 pt-1 text-xs text-slate-500">Technician: {v.technician_name}</div></div>
           <div className="border-t border-slate-400 pt-1 text-xs text-slate-500">Customer signature</div>
         </div>
       </div>

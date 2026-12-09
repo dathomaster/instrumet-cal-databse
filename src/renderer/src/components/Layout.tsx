@@ -1,17 +1,16 @@
+import { useEffect, useState } from 'react'
 import { NavLink, Outlet, matchPath, useLocation } from 'react-router-dom'
 import logo from '@/assets/logo.png'
-import { CalendarCheck, CalendarPlus, MapPin, Users, ClipboardCheck, Ruler, Settings, LayoutDashboard } from 'lucide-react'
+import { CalendarCheck, CalendarPlus, ChevronsLeft, ChevronsRight, Users, ClipboardCheck, Ruler, Settings } from 'lucide-react'
 import { SyncIndicator } from './SyncIndicator'
 import { ResumeSyncBanner } from './ResumeSyncBanner'
 import { UpdateBanner } from './UpdateBanner'
 import { useMe } from '@/lib/hooks'
 import { useAuth } from '@/lib/auth'
-import { useRows } from '@/lib/useRows'
 import { cx } from './ui'
 import { Avatar } from './Avatar'
 
-const nav = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
+const nav: { to: string; label: string; icon: typeof Users; end?: boolean }[] = [
   { to: '/visits', label: 'All visits', icon: CalendarCheck },
   { to: '/customers', label: 'Customers', icon: Users },
   { to: '/calibrations', label: 'Calibrations', icon: ClipboardCheck },
@@ -23,19 +22,20 @@ export function Layout() {
   const { me } = useMe()
   const { user } = useAuth()
   const name = me?.full_name || user?.email || ''
-  // Your most recent open visit, always one click away
-  const { data: open } = useRows<{ id: string; customer_name: string }>(
-    `SELECT v.id, c.name AS customer_name FROM visits v JOIN customers c ON c.id = v.customer_id
-     WHERE v.status = 'open' AND v.technician_id = ? ORDER BY v.visit_date DESC, v.created_at DESC LIMIT 1`,
-    [user?.id ?? '']
-  )
-  const current = open[0]
-  // Inside a visit or calibration the sidebar shrinks to icons, giving the page more room
+  // Inside a visit or calibration the sidebar shrinks to icons, giving the page more room.
+  // The button on its edge shrinks or widens it any time (until you move to another area).
   const { pathname } = useLocation()
-  const compact = !!(matchPath('/visits/:id/*', pathname) || matchPath('/calibrations/:id/*', pathname))
+  const auto = !!(matchPath('/visits/:id/*', pathname) || matchPath('/calibrations/:id/*', pathname))
+  const [manual, setManual] = useState<boolean | null>(null)
+  useEffect(() => setManual(null), [auto])
+  const compact = manual ?? auto
   return (
     <div className="flex h-full">
-      <aside className={cx('no-print flex shrink-0 flex-col border-r border-slate-200 bg-white transition-[width]', compact ? 'w-16' : 'w-60')}>
+      <aside className={cx('group/side no-print relative flex shrink-0 flex-col border-r border-slate-200 bg-white transition-[width]', compact ? 'w-16' : 'w-60')}>
+        <button type="button" onClick={() => setManual(!compact)} title={compact ? 'Expand sidebar' : 'Collapse sidebar'} aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
+          className="absolute -right-3 top-8 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-white text-slate-400 opacity-0 transition-opacity hover:text-slate-800 focus-visible:opacity-100 group-hover/side:opacity-100">
+          {compact ? <ChevronsRight size={13} /> : <ChevronsLeft size={13} />}
+        </button>
         <div className={cx('flex items-center gap-2.5 py-5', compact ? 'justify-center px-2' : 'px-5')}>
           <img src={logo} alt="Instrumet" className={compact ? 'h-7 w-auto' : 'h-9 w-auto'} />
           <div className={cx('min-w-0', compact && 'hidden')}>
@@ -51,19 +51,6 @@ export function Layout() {
           >
             <CalendarPlus size={17} />{!compact && 'New visit'}
           </NavLink>
-          {current && (
-            <NavLink
-              to={`/visits/${current.id}`}
-              title={`Current visit: ${current.customer_name}`}
-              className={({ isActive }) => cx('mt-2 flex items-center gap-2.5 rounded-lg border py-2 text-sm', compact ? 'justify-center px-0' : 'px-3', isActive ? 'border-brand-100 bg-brand-50' : 'border-slate-200 hover:bg-slate-50')}
-            >
-              <MapPin size={16} className="shrink-0 text-brand-600" />
-              <span className={cx('min-w-0', compact && 'hidden')}>
-                <span className="block text-[11px] font-semibold uppercase tracking-wide text-brand-700">Current visit</span>
-                <span className="block truncate font-medium text-slate-800">{current.customer_name}</span>
-              </span>
-            </NavLink>
-          )}
         </div>
         <nav className={cx('flex-1 space-y-0.5', compact ? 'px-2' : 'px-3')}>
           {nav.map(({ to, label, icon: Icon, end }) => (

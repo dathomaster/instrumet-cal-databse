@@ -1,10 +1,13 @@
 import { memo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useRows } from '@/lib/useRows'
-import { Plus, Users } from 'lucide-react'
-import { Badge, Button, Card, EmptyState, PageHeader, SearchInput, td, th } from '@/components/ui'
+import { Plus, Search, Users } from 'lucide-react'
+import { Badge, Button, Card, EmptyState, td, th } from '@/components/ui'
 import { CustomerForm } from '@/components/forms'
 import { addDays, DUE_SOON_DAYS, joinNonEmpty, todayISO } from '@/lib/format'
+
+// Hero picture: any image saved as src/renderer/src/assets/customers-hero.* (a plain colour until one is there)
+const HERO = Object.values(import.meta.glob('../assets/customers-hero.*', { eager: true, query: '?url', import: 'default' }))[0] as string | undefined
 
 interface Row { id: string; name: string; contact_name: string | null; phone: string | null; email: string | null; city: string | null; state: string | null; equipment_count: number; due_count: number; overdue_count: number }
 
@@ -27,13 +30,29 @@ export function Customers() {
 
   return (
     <>
-      <PageHeader
-        title="Customers"
-        subtitle={`${data.length} customer${data.length === 1 ? '' : 's'}`}
-        actions={<Button onClick={() => setAdding(true)}><Plus size={16} />New customer</Button>}
-      />
+      {/* Hero: big picture with the page title on top of it */}
+      <section className="relative mb-6 overflow-hidden rounded-2xl bg-sky-300 shadow-[0_12px_32px_-12px_rgba(15,23,42,0.25)]">
+        {HERO && <img src={HERO} alt="" className="absolute inset-0 h-full w-full object-cover object-[center_70%]" />}
+        {/* Light wash on the left so dark text reads over the picture */}
+        <div className="absolute inset-0 bg-linear-to-r from-white/45 via-white/15 to-transparent" />
+        <div className="relative flex min-h-[300px] flex-col justify-between gap-8 p-8">
+          <div className="flex items-start justify-between gap-8">
+          <div>
+            <span className="inline-block rounded-full bg-white/60 px-3 py-1 text-xs font-medium text-slate-700 backdrop-blur-sm">
+              {data.length} customer{data.length === 1 ? '' : 's'}
+            </span>
+            <h1 className="mt-4 text-4xl font-semibold tracking-tight text-slate-900">Customers</h1>
+          </div>
+          <Button onClick={() => setAdding(true)}><Plus size={16} />New customer</Button>
+          </div>
+          <label className="flex max-w-xl items-center gap-3 rounded-xl bg-white/35 px-4 py-3 ring-1 ring-white/40 backdrop-blur-xl backdrop-saturate-150 focus-within:bg-white/60 focus-within:ring-white/70">
+            <Search size={18} className="shrink-0 text-slate-600" />
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search customers, contacts, cities…"
+              className="min-w-0 flex-1 bg-transparent text-base text-slate-900 outline-none placeholder:text-slate-600" />
+          </label>
+        </div>
+      </section>
       <Card>
-        <div className="border-b border-slate-100 px-4 py-3"><SearchInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search customers…" /></div>
         {!isLoading && data.length === 0 ? (
           <EmptyState icon={<Users size={20} />} title={q ? 'No matches' : 'No customers yet'} action={!q && <Button onClick={() => setAdding(true)}><Plus size={16} />Add your first customer</Button>}>
             {q ? 'Try a different search.' : 'Customers you add are saved on this computer and sync to your team automatically.'}

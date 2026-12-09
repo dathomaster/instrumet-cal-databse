@@ -5,13 +5,12 @@ import { useRows } from '@/lib/useRows'
 import logo from '@/assets/logo.png'
 import { Badge, Button, Card, EmptyState, Field, cx } from '@/components/ui'
 import { ConfirmDelete } from '@/components/ConfirmDelete'
-import { AutoInput, AutoTextarea } from '@/components/AutoInput'
+import { AutoInput, AutoTextarea, box } from '@/components/AutoInput'
 import { ResultBadge } from '@/components/DueBadge'
 import { addDays, dateOnly, fmtDate, joinNonEmpty, num, standardValidOn, todayISO } from '@/lib/format'
-import { completeCalibration, countIncomplete, hasReadings, deleteCalibration, reopenCalibration, sectionsOf, type StandardSnapshot } from '@/lib/calibrationActions'
-import { DEFAULT_TOLERANCE_PCT, crossheadPlan, parseConfig, type CalConfig, lowestVerifiedForce, missingSetup, resolutionWarning, setupSummary, EQUIPMENT_CONDITIONS, conditionLabel, isIncomplete, standardCategoryLabel, evaluateRow, fmtNum, fmtPct, overallResult, typeLabel, withinTolerance, type SectionDef } from '@/lib/sheets'
+import { completeCalibration, countIncomplete, deleteCalibration, reopenCalibration, sectionsOf, type StandardSnapshot } from '@/lib/calibrationActions'
+import { DEFAULT_TOLERANCE_PCT, crossheadPlan, parseConfig, type CalConfig, missingSetup, resolutionWarning, equipmentDetails, EQUIPMENT_CONDITIONS, conditionLabel, isIncomplete, standardCategoryLabel, evaluateRow, fmtNum, fmtPct, overallResult, typeLabel, withinTolerance, type SectionDef } from '@/lib/sheets'
 import { db } from '@/powersync/db'
-import { usePref } from '@/lib/prefs'
 import { Certificate } from '@/pages/Certificate'
 import { updateRow } from '@/lib/data'
 import type { Calibration, CalibrationPoint, Customer, Equipment, ReferenceStandard, Visit } from '@/powersync/AppSchema'
@@ -24,11 +23,14 @@ type Pt = CalibrationPoint & { id: string }
 export function CalibrationEditor() {
   const { id = '' } = useParams()
   const nav = useNavigate()
-  const stepView = usePref('calibrationLayout') === 'steps'
   const [showStds, setShowStds] = useState(false)
   const [step, setStep] = useState(1)
+  // Switching steps starts you at the top of the page
+  useEffect(() => { document.querySelector('main')?.scrollTo({ top: 0 }) }, [step])
   const [changingSetup, setChangingSetup] = useState(false)
   const [editSetup, setEditSetup] = useState(false)
+  // While setup is being modified, the summary at the top stays as it was (no jumping)
+  const [summaryWhileEditing, setSummaryWhileEditing] = useState<boolean | null>(null)
   const [overrideDue, setOverrideDue] = useState(false)
   // null = automatic: open until data is entered
   const [infoOpen, setInfoOpen] = useState<boolean | null>(null)
@@ -58,7 +60,7 @@ export function CalibrationEditor() {
   const tempOff = !!(tempWarning(cal.temperature_c, tu) || tempWarning(cal.temperature_after_c, tu))
   const tempDrift = !!driftWarning(cal.temperature_c, cal.temperature_after_c, tu)
   // Shown on Conditions; folded away from Data on (or once readings exist, on the one-page layout)
-  const showInfo = infoOpen ?? (stepView ? step === 1 || step === 4 : !(points.some(hasReadings) || !!cal.temperature_c))
+  const showInfo = infoOpen ?? (step === 1 || step === 4)
   const sections = eq ? sectionsOf(cal, eq) : []
   const cfg = parseConfig(cal.config)
   const tol = num(cal.tolerance_pct) ?? DEFAULT_TOLERANCE_PCT
@@ -88,7 +90,7 @@ export function CalibrationEditor() {
   // Next due: shown pre-calculated (date performed + equipment interval); typing a date overrides it
   const interval = Number(eq?.calibration_interval_days) || 0
   const autoDue = interval ? addDays(dateOnly(cal.performed_at) || todayISO(), interval) : ''
-  const goTo = (n: number) => stepView ? setStep(n) : document.getElementById(`step-${n}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const goTo = (n: number) => setStep(n)
   const incomplete = countIncomplete(points, sections)
   const emptySheets = sections.filter((sec) => overallResult(points.filter((p) => p.section === sec.key), [sec], tol) === null)
   // Started but not every line filled (blank lines count too)
@@ -123,202 +125,12 @@ export function CalibrationEditor() {
         ? [['Load cell', joinNonEmpty([eq.model, eq.serial_number && `SN ${eq.serial_number}`], ' · ')], ['Capacity', eq.capacity ? `${eq.capacity} ${eq.units ?? ''}` : null], ['Test frame', frame ? joinNonEmpty([frame.model, frame.serial_number && `SN ${frame.serial_number}`], ' · ') : null], ...(frame?.indicator_model || frame?.indicator_serial ? [['Indicating device', joinNonEmpty([frame.indicator_model, frame.indicator_serial && `SN ${frame.indicator_serial}`], ' · ')] as Row] : [])]
         : [['Extensometer', joinNonEmpty([eq.model, eq.serial_number && `SN ${eq.serial_number}`], ' · ')], ['Gauge length', eq.gauge_length ? `${eq.gauge_length} ${eq.gauge_length_units ?? ''}` : null]]
 
-  // Customer & instrument, like the top of the certificate. Open on Conditions,
-  // folded to one line on Data/Notes/Review (smoothly, so nothing jumps).
-  const showSummary = stepView ? (step === 1 && setupDone) || step === 4 : setupDone
-  const infoBlock = (
-        <div data-info className={cx('border-b transition-colors duration-300', showInfo ? 'border-slate-200' : 'border-transparent')}>
-          <div className={cx('grid transition-[grid-template-rows,opacity] duration-300 ease-out', showInfo ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
-            <div className="overflow-hidden">
-            <div className="relative grid gap-8 py-4 md:grid-cols-2">
-              <button type="button" onClick={() => setInfoOpen(false)} tabIndex={showInfo ? 0 : -1}
-                className="absolute right-0 top-4 flex items-center gap-1 text-xs font-medium text-slate-400 hover:text-slate-700">Hide<ChevronDown size={13} className="rotate-180" /></button>
-              <div className="space-y-5">
-                <div>
-                  <InfoBlock title={eq ? typeLabel(eq.equipment_type) : 'Equipment'} groups={[instrument]} />
-                  <div className="mt-2 flex items-center gap-4 text-xs font-medium">
-                    {eq && <Link to={`/equipment/${eq.id}`} className="text-brand-700 hover:underline">Edit equipment</Link>}
-                  </div>
-                </div>
-                {showSummary && eq && (
-                  <InfoBlock title="Setup" groups={[[
-                    ...setupSummary(eq, cfg),
-                    ['Tolerance', `± ${tol}%`],
-                    ...(eq?.equipment_type === 'load_cell' ? [['Method', cfg.method === 'stf' ? 'Set the force' : 'Follow the force'] as Row] : []),
-                    ['Condition', cal.equipment_condition ? <ConditionValue value={cal.equipment_condition} /> : null]
-                  ]]} />
-                )}
-              </div>
-              <div className="space-y-5">
-              <InfoBlock title="Customer" groups={[[
-                ['Company', cust?.name],
-                ['Address', joinNonEmpty([cust?.address_line1, cust?.city, joinNonEmpty([cust?.state, cust?.postal_code], ' ')], ', ')],
-                ['Location', visit?.location || cust?.location || 'Test Lab'],
-                ['Contact', joinNonEmpty([cust?.contact_name, cust?.phone], ' · ')],
-                ['Email', cust?.email]
-              ]]} />
-              {showSummary && (
-                <InfoBlock title="Calibration" groups={[[
-                  ['Date', fmtDate(cal.performed_at)],
-                  ['Due date', fmtDate(cal.due_at || autoDue)],
-                  ['Calibrated by', cal.technician_name]
-                ]]} />
-              )}
-              </div>
-            </div>
-            </div>
-          </div>
-          <div className={cx('grid transition-[grid-template-rows,opacity] duration-300 ease-out', showInfo ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100')}>
-            <div className="overflow-hidden">
-            <button type="button" tabIndex={showInfo ? -1 : 0} onClick={() => setInfoOpen(true)} className="group flex w-full items-center gap-2 py-2.5 text-left text-sm text-slate-500">
-              <Lock size={11} className="shrink-0 text-slate-300" />
-              <span className="min-w-0 flex-1 truncate">{joinNonEmpty([instrument[0]?.[1] as string | undefined, cust?.name, visit?.location || cust?.location || 'Test Lab'], ' · ')}</span>
-              <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-slate-400 group-hover:text-slate-700">Details<ChevronDown size={13} /></span>
-            </button>
-            </div>
-          </div>
-        </div>
-  )
+  // Page width: the review step is wider, to fit the certificate and the checklist side by side
+  const W = cx(step === 4 ? 'max-w-6xl' : 'max-w-[960px]', 'transition-[max-width] duration-300 ease-out')
 
-  return (
-    <>
-      {/* Toolbar above the page: where you are + actions */}
-      <nav aria-label="Where you are" className="mx-auto mb-2 flex max-w-[960px] items-center gap-1.5 text-sm text-slate-500">
-        <Link to={`/visits/${cal.visit_id}`} className="hover:text-slate-800 hover:underline">Visit</Link>
-        <ChevronRight size={14} className="text-slate-300" />
-        <span className="font-medium text-slate-700">{typeLabel(eq?.equipment_type)} calibration</span>
-      </nav>
-      <div className="mx-auto mb-4 flex max-w-[960px] flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <EquipmentArt type={eq?.equipment_type} size={56} />
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{typeLabel(eq?.equipment_type)} calibration</h1>
-          {locked ? <Badge tone="green"><CheckCircle2 size={12} />Completed</Badge> : <Badge tone="blue">Draft</Badge>}
-        </div>
-        <div className="flex items-center gap-2">
-          {locked ? (
-            <Button variant="secondary" onClick={() => reopenCalibration(id)}><RotateCcw size={15} />Reopen to edit</Button>
-          ) : (
-            <Button onClick={() => goTo(4)}
-              className={cx('transition-opacity', checks.some((k) => k.state === 'missing') && 'opacity-40 hover:opacity-70')}
-              title={checks.some((k) => k.state === 'missing') ? 'Still things to fill in. Click to see what’s left' : 'Everything is filled in'}>
-              <CheckCircle2 size={16} />Review &amp; complete
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {locked && (
-        <div className="mx-auto mb-4 flex max-w-[960px] items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          <CheckCircle2 size={16} />
-          Completed {fmtDate(cal.performed_at)} · Result <ResultBadge result={cal.result} /> · Next due {fmtDate(cal.due_at)}. Spotted a mistake? Reopen it, correct it, and complete again.
-        </div>
-      )}
-
-      {/* The calibration itself, laid out as a sheet of paper */}
-      <article className="relative mx-auto max-w-[960px] rounded-sm bg-white px-12 pb-12 pt-8 shadow-[0_1px_2px_rgba(15,23,42,0.06),0_12px_32px_-8px_rgba(15,23,42,0.14)] ring-1 ring-slate-200/80">
-        {/* Certificate tab on the page edge: hover to peek, click to open */}
-        <div className="absolute left-full top-10 h-[calc(100%-2.5rem)]">
-          <div className="sticky top-6"><CertTab calId={id} locked={locked} onOpen={() => nav(`/calibrations/${id}/certificate`)} /></div>
-        </div>
-        <header className="flex items-center gap-5 border-b-2 border-slate-800 pb-3">
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            <img src={logo} alt="Instrumet" className="h-11 w-auto" />
-          </div>
-          <div className="flex flex-col items-end gap-1 self-end text-right text-sm">
-            <div className="text-xs uppercase text-slate-500">Certificate No.</div>
-            <div className="font-mono text-base font-semibold leading-none text-slate-900">{cal.certificate_number}</div>
-          </div>
-        </header>
-
-        {infoBlock}
-
-      {stepView && <Stepper step={step} onStep={setStep} />}
-      {(!stepView || step === 1) && (
+  // Standards + checklist + complete: the column beside the certificate on Review
+  const review = (
         <>
-          <Step bare={stepView} n={1} title="Conditions" hint="Fill in before you start" />
-          <div data-conditions className="flex flex-wrap items-start gap-10">
-            <div className="w-[240px] shrink-0 space-y-5">
-              <section className="grid grid-cols-1 gap-y-6">
-                <Field label={<span className="flex items-center gap-1.5"><CalendarCheck size={13} className="text-slate-400" />Date performed</span>}><AutoInput {...C} field="performed_at" value={dateOnly(cal.performed_at) || todayISO()} type="date" boxed disabled={locked} required /></Field>
-                <Field label={<span className="flex items-center gap-1.5"><CalendarClock size={13} className="text-slate-400" />Next due</span>} hint={
-                  (cal.due_at || overrideDue) && !locked
-                    ? <><span className="font-medium text-red-600">Overridden</span> · <button type="button" className="text-brand-700 hover:underline" onClick={() => { setOverrideDue(false); if (cal.due_at) void updateRow('calibrations', id, { due_at: null }, { due_at: cal.due_at }) }}>Use automatic</button></>
-                    : interval ? `Automatic · ${interval} days after date performed` : 'No interval set on this equipment'
-                }>
-                  {!cal.due_at && !overrideDue && interval > 0 && !locked ? (
-                    // Automatic: greyed out; clicking offers to override it
-                    <button type="button" onClick={() => setOverrideDue(true)} title="Override auto due date"
-                      className="group relative flex w-full items-center rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-left text-sm text-slate-400 hover:border-slate-300">
-                      <span className="whitespace-nowrap group-hover:opacity-0">{fmtDate(autoDue)}</span>
-                      <span className="absolute inset-0 hidden items-center px-3 text-xs font-medium text-red-600 group-hover:flex">Override auto due date</span>
-                    </button>
-                  ) : (
-                    <AutoInput {...C} field="due_at" value={dateOnly(cal.due_at) || autoDue} type="date" boxed disabled={locked} autoFocus={overrideDue && !cal.due_at} />
-                  )}
-                </Field>
-              </section>
-            </div>
-            {eq && (
-              <SetupPanel eq={eq} cfg={cfg} last={lastCal} locked={locked}
-                editing={editSetup} onEdit={setEditSetup} onChangeTests={() => setChangingSetup(true)}
-                tolerance={<span className="inline-block w-24"><AutoInput {...C} field="tolerance_pct" value={cal.tolerance_pct} type="number" step="any" min={0} boxed disabled={locked || !editSetup} required aria-label="Tolerance (± %)" className="px-2 py-1 text-right" /></span>}
-                tol={tol}
-                condition={cal.equipment_condition ?? ''}
-                setCondition={(v) => updateRow('calibrations', id, { equipment_condition: v || null }, { equipment_condition: cal.equipment_condition ?? null })}
-                setUnits={(patch) => updateRow('calibrations', id, { config: JSON.stringify({ ...cfg, ...patch }) }, { config: cal.config ?? null })} />
-            )}
-          </div>
-        </>
-      )}
-      {(!stepView || step === 2) && (
-        <>
-          <Step bare={stepView} n={2} title="Data" hint="Both runs for each line" />
-          <div className="mb-8 flex flex-wrap items-start gap-8">
-          <div className="w-[360px] shrink-0">
-          <h3 className="mb-3 flex items-center justify-between border-b border-slate-300 pb-2 text-sm font-semibold text-slate-800">Temperature
-            <span role="radiogroup" aria-label="Temperature units" className="inline-flex rounded-md bg-slate-100 p-0.5 text-xs font-medium">
-              {(['F', 'C'] as const).map((u) => (
-                <button key={u} type="button" role="radio" aria-checked={tu === u} disabled={locked}
-                  onClick={() => tu !== u && updateRow('calibrations', id, { temperature_units: u }, { temperature_units: cal.temperature_units ?? null })}
-                  className={cx('rounded px-2 py-0.5', tu === u ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800')}>°{u}</button>
-              ))}
-            </span>
-          </h3>
-          <section className="grid grid-cols-2 gap-4">
-            <Field label={<span className="flex items-center gap-1.5"><Thermometer size={13} className="text-slate-400" />Before Temp (°{tu})</span>} hint={tempWarning(cal.temperature_c, tu)}><AutoInput {...C} field="temperature_c" value={cal.temperature_c} type="number" step="any" boxed disabled={locked} /></Field>
-            <Field label={<span className="flex items-center gap-1.5"><TempIcon />After Temp (°{tu})</span>} hint={tempWarning(cal.temperature_after_c, tu) ?? driftWarning(cal.temperature_c, cal.temperature_after_c, tu)}><AutoInput {...C} field="temperature_after_c" value={cal.temperature_after_c} type="number" step="any" boxed disabled={locked} /></Field>
-          </section>
-          </div>
-          <ResultsSummary sections={sections} points={points} tol={tol} onChangeSetup={!locked && eq && eq.equipment_type !== 'extensometer' ? () => setChangingSetup(true) : undefined} />
-          </div>
-          {sections.map((s) => (
-            <SheetCard key={s.key} section={s} rows={points.filter((p) => p.section === s.key)} tol={tol} locked={locked} />
-          ))}
-          {eq && sections.length === 0 && <EmptyState title="No sheets for this equipment type" />}
-        </>
-      )}
-      {(!stepView || step === 3) && (
-        <>
-          <Step bare={stepView} n={3} title="Notes" hint="Printed on the certificate" />
-          <div>
-            <div>
-              <AutoTextarea {...C} field="notes" value={cal.notes} rows={3} disabled={locked} placeholder="Adjustments made, observations, condition as received…" aria-label="Notes" className="w-full" />
-              {!locked && !cal.notes?.trim() && lastCal?.notes?.trim() && (
-                <div className="mt-2 flex items-center gap-2 rounded-lg border border-brand-100 bg-linear-to-r from-brand-50 via-white to-sky-50/60 px-3 py-2 text-xs">
-                  <WandSparkles size={13} className="shrink-0 text-brand-600" />
-                  <span className="shrink-0 font-medium text-slate-700">Last time:</span>
-                  <span className="min-w-0 flex-1 truncate text-slate-500" title={lastCal.notes}>{lastCal.notes}</span>
-                  <button type="button" className="shrink-0 font-medium text-brand-700 hover:underline"
-                    onClick={() => updateRow('calibrations', id, { notes: lastCal.notes }, { notes: cal.notes ?? null })}>Use these</button>
-                </div>
-              )}
-            </div>
-          </div>
-        </>
-      )}
-      {(!stepView || step === 4) && (
-        <>
-          <Step bare={stepView} n={4} title="Review" hint={locked ? 'This calibration is completed' : 'Check everything, then complete'} />
           <Card className="mb-4">
             <button type="button" onClick={() => setShowStds((v) => !v)} className="flex w-full items-center gap-3 px-5 py-3.5 text-left">
               <span className="min-w-0 flex-1">
@@ -379,7 +191,7 @@ export function CalibrationEditor() {
                       : <CircleAlert size={18} className="shrink-0 text-red-600" />}
                   <span className="min-w-0 flex-1">
                     <span className="font-medium text-slate-800">{k.label}</span>
-                    {k.detail && <span className="ml-2 text-slate-500">{k.detail}</span>}
+                    {k.detail && <span className="block text-xs text-slate-500">{k.detail}</span>}
                   </span>
                   {!locked && (k.step === 4
                 ? <Link to="/standards" className="text-sm font-medium text-brand-700 hover:underline">Manage</Link>
@@ -387,10 +199,9 @@ export function CalibrationEditor() {
                 </li>
               ))}
             </ul>
-            <div className="flex items-center justify-between gap-4 border-t border-slate-100 bg-slate-50/60 px-5 py-4">
+            <div className="space-y-3 border-t border-slate-100 bg-slate-50/60 px-5 py-4">
               <span className="flex items-center gap-2 text-sm text-slate-600">Result (±{tol}%): <ResultBadge result={live} /></span>
-              <div className="flex gap-2">
-                <Button variant="secondary" onClick={() => nav(`/calibrations/${id}/certificate`)}><FileText size={15} />Preview certificate</Button>
+              <div className="flex flex-col gap-2">
                 {locked
                   ? <Button variant="secondary" onClick={() => reopenCalibration(id)}><RotateCcw size={15} />Reopen to edit</Button>
                   : <Button onClick={complete} disabled={checks.some((k) => k.state === 'missing')}><CheckCircle2 size={16} />Complete calibration</Button>}
@@ -398,14 +209,215 @@ export function CalibrationEditor() {
             </div>
           </Card>
         </>
-      )}
-      {stepView && (
-        <div className="mt-6 flex items-center justify-between">
-          {step > 1 ? <Button variant="secondary" onClick={() => setStep(step - 1)}><ArrowLeft size={15} />Back</Button> : <span />}
-          {step > 1 && step < 4 && <Button onClick={() => setStep(step + 1)}>{step === 3 ? 'Review' : 'Next'}<ArrowRight size={15} /></Button>}
+  )
+
+  // Customer & instrument, like the top of the certificate. Open on Conditions,
+  // folded to one line on Data/Notes/Review (smoothly, so nothing jumps).
+  const details = eq ? equipmentDetails(eq, frame, cfg, tol) : null
+  const liveSummary = (step === 1 && setupDone) || step === 4
+  const showSummary = editSetup && summaryWhileEditing !== null ? summaryWhileEditing : liveSummary
+  const infoBlock = (
+        <div data-info className={cx('border-b transition-colors duration-300', showInfo ? 'border-slate-200' : 'border-transparent')}>
+          <div className={cx('grid transition-[grid-template-rows,opacity] duration-300 ease-out', showInfo ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
+            <div className="overflow-hidden">
+            <div className="relative grid gap-8 py-4 md:grid-cols-2">
+              <button type="button" onClick={() => setInfoOpen(false)} tabIndex={showInfo ? 0 : -1}
+                className="absolute right-0 top-4 flex items-center gap-1 text-xs font-medium text-slate-400 hover:text-slate-700">Hide<ChevronDown size={13} className="rotate-180" /></button>
+              <div className="space-y-5">
+                <div>
+                  <InfoBlock title="Equipment" groups={details ? [
+                    ...details.identity,
+                    ...(showSummary ? [details.setup, [['Condition', cal.equipment_condition ? <ConditionValue value={cal.equipment_condition} /> : null] as Row], details.procedure] : [])
+                  ].map((g) => g.filter(([, v]) => v !== undefined)) : []} />
+                  <div className="mt-2 flex items-center gap-4 text-xs font-medium">
+                    {eq && <Link to={`/equipment/${eq.id}`} className="text-brand-700 hover:underline">Edit equipment</Link>}
+                  </div>
+                </div>
+              </div>
+              <div className="space-y-5">
+              <InfoBlock title="Customer" groups={[[
+                ['Company', cust?.name],
+                ['Address', joinNonEmpty([cust?.address_line1, cust?.city, joinNonEmpty([cust?.state, cust?.postal_code], ' ')], ', ')],
+                ['Location', visit?.location || cust?.location || 'Test Lab'],
+                ['Contact', joinNonEmpty([cust?.contact_name, cust?.phone], ' · ')],
+                ['Email', cust?.email]
+              ]]} />
+              {showSummary && (
+                <InfoBlock title="Calibration" groups={[[
+                  ['Date', fmtDate(cal.performed_at)],
+                  ['Due date', fmtDate(cal.due_at || autoDue)],
+                  ['Calibrated by', cal.technician_name]
+                ]]} />
+              )}
+              </div>
+            </div>
+            </div>
+          </div>
+          <div className={cx('grid transition-[grid-template-rows,opacity] duration-300 ease-out', showInfo ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100')}>
+            <div className="overflow-hidden">
+            <button type="button" tabIndex={showInfo ? -1 : 0} onClick={() => setInfoOpen(true)} className="group flex w-full items-center gap-2 py-2.5 text-left text-sm text-slate-500">
+              <Lock size={11} className="shrink-0 text-slate-300" />
+              <span className="min-w-0 flex-1 truncate">{joinNonEmpty([instrument[0]?.[1] as string | undefined, cust?.name, visit?.location || cust?.location || 'Test Lab'], ' · ')}</span>
+              <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-slate-400 group-hover:text-slate-700">Details<ChevronDown size={13} /></span>
+            </button>
+            </div>
+          </div>
+        </div>
+  )
+
+  return (
+    <>
+      {/* Toolbar above the page: where you are + actions */}
+      <nav aria-label="Where you are" className={cx('mx-auto mb-2 flex items-center gap-1.5 text-sm text-slate-500', W)}>
+        <Link to={`/visits/${cal.visit_id}`} className="hover:text-slate-800 hover:underline">Visit</Link>
+        <ChevronRight size={14} className="text-slate-300" />
+        <span className="font-medium text-slate-700">{typeLabel(eq?.equipment_type)} calibration</span>
+      </nav>
+      <div className={cx('mx-auto mb-4 flex flex-wrap items-center justify-between gap-3', W)}>
+        <div className="flex items-center gap-3">
+          <EquipmentArt type={eq?.equipment_type} size={56} />
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{typeLabel(eq?.equipment_type)} calibration</h1>
+          {locked ? <Badge tone="green"><CheckCircle2 size={12} />Completed</Badge> : <Badge tone="blue">Draft</Badge>}
+        </div>
+        <div className="flex items-center gap-2">
+          {locked ? (
+            <Button variant="secondary" onClick={() => reopenCalibration(id)}><RotateCcw size={15} />Reopen to edit</Button>
+          ) : step !== 4 && (
+            <Button onClick={() => goTo(4)}
+              className={cx('transition-opacity', checks.some((k) => k.state === 'missing') && 'opacity-40 hover:opacity-70')}
+              title={checks.some((k) => k.state === 'missing') ? 'Still things to fill in. Click to see what’s left' : 'Everything is filled in'}>
+              <CheckCircle2 size={16} />Review &amp; complete
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {locked && (
+        <div className={cx('mx-auto mb-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800', W)}>
+          <CheckCircle2 size={16} />
+          Completed {fmtDate(cal.performed_at)} · Result <ResultBadge result={cal.result} /> · Next due {fmtDate(cal.due_at)}. Spotted a mistake? Reopen it, correct it, and complete again.
         </div>
       )}
+
+      {step === 4 && <div className="motion-safe:animate-step-in"><Stepper top step={step} onStep={setStep} /></div>}
+
+      {step === 4 ? (
+        // Review: the certificate exactly as it will print, with the checklist beside it
+        <div className="mx-auto flex max-w-6xl items-start gap-6 motion-safe:animate-step-in">
+          <div className="min-w-0 flex-1"><Certificate calId={id} embedded /></div>
+          <aside className="sticky top-6 w-[300px] shrink-0">{review}</aside>
+        </div>
+      ) : (
+      /* The calibration itself, laid out as a sheet of paper */
+      <article className="relative mx-auto max-w-[960px] rounded-sm motion-safe:animate-step-in bg-white px-12 pb-12 pt-8 shadow-[0_1px_2px_rgba(15,23,42,0.06),0_12px_32px_-8px_rgba(15,23,42,0.14)] ring-1 ring-slate-200/80">
+        {/* Certificate tab on the page edge: hover to peek, click to open */}
+        <div className="absolute left-full top-10 h-[calc(100%-2.5rem)]">
+          <div className="sticky top-6"><CertTab calId={id} locked={locked} onOpen={() => nav(`/calibrations/${id}/certificate`)} /></div>
+        </div>
+        <header className="flex items-center gap-5 border-b-2 border-slate-800 pb-3">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <img src={logo} alt="Instrumet" className="h-11 w-auto" />
+          </div>
+          <div className="flex flex-col items-end gap-1 self-end text-right text-sm">
+            <div className="text-xs uppercase text-slate-500">Certificate No.</div>
+            <div className="font-mono text-base font-semibold leading-none text-slate-900">{cal.certificate_number}</div>
+          </div>
+        </header>
+
+        {infoBlock}
+
+      <Stepper step={step} onStep={setStep} />
+
+      {step === 1 && (
+        <>
+          <Step n={1} />
+          <div data-conditions className="flex flex-wrap items-start gap-10">
+            <div className="w-[240px] shrink-0 space-y-5">
+              <section className="grid grid-cols-1 gap-y-10">
+                <Field label={<span className="flex items-center gap-1.5 text-sm font-semibold text-slate-700"><CalendarCheck size={15} className="text-slate-400" />Date performed
+                  {(dateOnly(cal.performed_at) || todayISO()) === todayISO() && <span className="rounded-full bg-slate-100 px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-slate-500">Today</span>}</span>}><AutoInput {...C} field="performed_at" value={dateOnly(cal.performed_at) || todayISO()} type="date" boxed disabled={locked} required /></Field>
+                <Field label={<span className="flex items-center gap-1.5 text-sm font-semibold text-slate-700"><CalendarClock size={15} className="text-slate-400" />Next due</span>} hint={
+                  (cal.due_at || overrideDue) && !locked
+                    ? <><span className="font-medium text-red-600">Overridden</span> · <button type="button" className="text-brand-700 hover:underline" onClick={() => { setOverrideDue(false); if (cal.due_at) void updateRow('calibrations', id, { due_at: null }, { due_at: cal.due_at }) }}>Use automatic</button></>
+                    : interval ? `Automatic · ${interval} days after date performed` : 'No interval set on this equipment'
+                }>
+                  {!cal.due_at && !overrideDue && interval > 0 && !locked ? (
+                    // Automatic: greyed out; clicking offers to override it
+                    <button type="button" onClick={() => setOverrideDue(true)} title="Override auto due date"
+                      className="group relative flex w-full items-center rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-left text-sm text-slate-400 hover:border-slate-300">
+                      <span className="whitespace-nowrap group-hover:opacity-0">{fmtDate(autoDue)}</span>
+                      <span className="absolute inset-0 hidden items-center px-3 text-xs font-medium text-red-600 group-hover:flex">Override auto due date</span>
+                    </button>
+                  ) : (
+                    <AutoInput {...C} field="due_at" value={dateOnly(cal.due_at) || autoDue} type="date" boxed disabled={locked} autoFocus={overrideDue && !cal.due_at} />
+                  )}
+                </Field>
+              </section>
+            </div>
+            {eq && (
+              <SetupPanel eq={eq} cfg={cfg} last={lastCal} locked={locked}
+                editing={editSetup} onEdit={(v) => { setSummaryWhileEditing(v ? liveSummary : null); setEditSetup(v) }} onChangeTests={() => setChangingSetup(true)}
+                tolerance={<span className="inline-block w-24"><AutoInput {...C} field="tolerance_pct" value={cal.tolerance_pct} type="number" step="any" min={0} boxed disabled={locked || !editSetup} required aria-label="Tolerance (± %)" className="px-2 py-1 text-right" /></span>}
+                tol={tol}
+                condition={cal.equipment_condition ?? ''}
+                setCondition={(v) => updateRow('calibrations', id, { equipment_condition: v || null }, { equipment_condition: cal.equipment_condition ?? null })}
+                setUnits={(patch) => updateRow('calibrations', id, { config: JSON.stringify({ ...cfg, ...patch }) }, { config: cal.config ?? null })} />
+            )}
+          </div>
+        </>
+      )}
+      {step === 2 && (
+        <>
+          <Step n={2} />
+          <div className="mb-8 flex flex-wrap items-start gap-8">
+          <div className="w-[360px] shrink-0">
+          <h3 className="mb-3 flex items-center justify-between border-b border-slate-300 pb-2 text-sm font-semibold text-slate-800">Temperature
+            <span role="radiogroup" aria-label="Temperature units" className="inline-flex rounded-md bg-slate-100 p-0.5 text-xs font-medium">
+              {(['F', 'C'] as const).map((u) => (
+                <button key={u} type="button" role="radio" aria-checked={tu === u} disabled={locked}
+                  onClick={() => tu !== u && updateRow('calibrations', id, { temperature_units: u }, { temperature_units: cal.temperature_units ?? null })}
+                  className={cx('rounded px-2 py-0.5', tu === u ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800')}>°{u}</button>
+              ))}
+            </span>
+          </h3>
+          <section className="grid grid-cols-2 gap-4">
+            <Field label={<span className="flex items-center gap-1.5"><Thermometer size={13} className="text-slate-400" />Before Temp (°{tu})</span>} hint={tempWarning(cal.temperature_c, tu)}><AutoInput {...C} field="temperature_c" value={cal.temperature_c} type="number" step="any" boxed disabled={locked} /></Field>
+            <Field label={<span className="flex items-center gap-1.5"><TempIcon />After Temp (°{tu})</span>} hint={tempWarning(cal.temperature_after_c, tu) ?? driftWarning(cal.temperature_c, cal.temperature_after_c, tu)}><AutoInput {...C} field="temperature_after_c" value={cal.temperature_after_c} type="number" step="any" boxed disabled={locked} /></Field>
+          </section>
+          </div>
+          <ResultsSummary sections={sections} points={points} tol={tol} onChangeSetup={!locked && eq && eq.equipment_type !== 'extensometer' ? () => setChangingSetup(true) : undefined} />
+          </div>
+          {sections.map((s) => (
+            <SheetCard key={s.key} section={s} rows={points.filter((p) => p.section === s.key)} tol={tol} locked={locked} />
+          ))}
+          {eq && sections.length === 0 && <EmptyState title="No sheets for this equipment type" />}
+        </>
+      )}
+      {step === 3 && (
+        <>
+          <Step n={3} />
+          <div>
+            <div>
+              <AutoTextarea {...C} field="notes" value={cal.notes} rows={3} disabled={locked} placeholder="Adjustments made, observations, condition as received…" aria-label="Notes" className="w-full" />
+              {!locked && !cal.notes?.trim() && lastCal?.notes?.trim() && (
+                <div className="mt-2 flex items-center gap-2 rounded-lg border border-brand-100 bg-linear-to-r from-brand-50 via-white to-sky-50/60 px-3 py-2 text-xs">
+                  <WandSparkles size={13} className="shrink-0 text-brand-600" />
+                  <span className="shrink-0 font-medium text-slate-700">Last time:</span>
+                  <span className="min-w-0 flex-1 truncate text-slate-500" title={lastCal.notes}>{lastCal.notes}</span>
+                  <button type="button" className="shrink-0 font-medium text-brand-700 hover:underline"
+                    onClick={() => updateRow('calibrations', id, { notes: lastCal.notes }, { notes: cal.notes ?? null })}>Use these</button>
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+      <div className="mt-6 flex items-center justify-between">
+        {step > 1 ? <Button variant="secondary" onClick={() => setStep(step - 1)}><ArrowLeft size={15} />Back</Button> : <span />}
+        {step > 1 && <Button onClick={() => setStep(step + 1)}>{step === 3 ? 'Review' : 'Next'}<ArrowRight size={15} /></Button>}
+      </div>
       </article>
+      )}
       {eq && <ChangeSetupModal open={changingSetup} onClose={() => setChangingSetup(false)} calId={id} config={cal.config} eq={eq} points={points} />}
       <div className="mx-auto mt-10 max-w-[960px] text-center"><ConfirmDelete what="calibration" detail={undefined} onConfirm={async () => { await deleteCalibration(id); nav(`/visits/${cal.visit_id}`) }} /></div>
     </>
@@ -419,11 +431,11 @@ type Row = [string, React.ReactNode]
 function InfoBlock({ title, groups }: { title: string; groups: Row[][] }) {
   return (
     <section>
-      <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400" title="Filled in automatically"><Lock size={11} className="text-slate-300" />{title}</h3>
+      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400" title="Filled in automatically"><span className="relative pr-2.5">{title}<Lock size={8} strokeWidth={2.5} className="absolute right-0 top-0 text-slate-300" /></span></h3>
       {groups.filter((g) => g.length).map((g, gi) => (
         <dl key={gi} className={cx('space-y-1 text-sm', gi > 0 && 'mt-2 border-t border-slate-100 pt-2')}>
           {g.map(([k, v]) => (
-            <div key={k} className="flex gap-3"><dt className="w-36 shrink-0 text-slate-500">{k}</dt><dd className="min-w-0 truncate text-slate-800">{v || '—'}</dd></div>
+            <div key={k} className="flex gap-3"><dt className="w-44 shrink-0 whitespace-nowrap text-slate-500">{k}</dt><dd className="min-w-0 truncate text-slate-800">{v || '—'}</dd></div>
           ))}
         </dl>
       ))}
@@ -570,80 +582,94 @@ function SetupPanel({ eq, cfg, last, locked, editing, onEdit, onChangeTests, tol
   const withChange = (text: string) => editing && eq.equipment_type !== 'extensometer'
     ? <button type="button" onClick={onChangeTests} className="group inline-flex items-center gap-2">{text}<span className="text-xs font-medium text-brand-700 group-hover:underline">Change…</span></button>
     : text
+  // Done: save whatever box is being typed in, without the click getting lost
+  // when the layout shifts as that box saves
+  const finish = (e: React.MouseEvent) => { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur() }
   // A little space and a line between groups of rows
   const gap = <div aria-hidden className="mt-1 h-3 border-t border-slate-200" />
-  const row = (label: string, value: React.ReactNode) => (
+  const row = (label: React.ReactNode, value: React.ReactNode) => (
     <div className="flex items-center justify-between gap-3 px-4 py-2.5">
-      <span className="text-xs text-slate-500">{label}</span>
-      <span className="text-right text-sm text-slate-700">{value}</span>
+      <span className="text-sm font-semibold text-slate-500">{label}</span>
+      <span className="text-right text-base font-semibold text-slate-900">{value}</span>
+    </div>
+  )
+  // Something to type or pick: label on top and a full-width box, like Date performed
+  const field = (label: string, input: React.ReactNode, need = false) => (
+    <div className="px-4 py-3">
+      <span className="mb-1.5 flex items-center gap-1.5 text-sm font-semibold text-slate-700">{label}
+        {need && <span className="rounded-full bg-brand-50 px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-brand-700">Fill in</span>}</span>
+      {input}
     </div>
   )
   return (
-    <aside className={cx('ml-auto min-w-[300px] max-w-md flex-1 rounded-xl border transition-colors', editing ? 'border-slate-300 bg-white' : 'border-brand-100 bg-linear-to-br from-brand-50 via-white to-sky-50/60')}>
-      <div className={cx('flex items-center gap-2 border-b px-4 py-2.5', editing ? 'border-slate-200' : 'border-brand-100/70')}>
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-800">{last && <WandSparkles size={13} className="text-brand-600" />}{last ? 'Prefilled' : 'Setup'}</span>
-          {last && <span className="block text-xs text-slate-500">From {fmtDate(last.performed_at)} calibration</span>}
-          {missing.length > 0 && <span role="status" className="mt-0.5 block text-xs font-medium text-brand-700">{missing.length} still to fill in</span>}
+    <aside className={cx('relative ml-auto min-w-[300px] max-w-md flex-1 rounded-xl border transition-colors', editing ? 'border-slate-300 bg-white' : 'border-brand-100 bg-linear-to-br from-brand-50 via-white to-sky-50/60')}>
+      {/* Tab sitting on the top edge: flags blank setup fields */}
+      {missing.length > 0 && !editing && (
+        <span role="status" className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-900 ring-1 ring-amber-200">
+          Incomplete
         </span>
-        {!locked && (editing
-          ? <button type="button" onClick={() => onEdit(false)} className="flex items-center gap-1 rounded-md bg-brand-600 px-2.5 py-1 text-xs font-medium text-white shadow-sm hover:bg-brand-700"><CheckCircle2 size={13} />Done</button>
-          : <button type="button" onClick={() => onEdit(true)} className="text-xs font-medium text-brand-700 hover:underline">Change</button>)}
+      )}
+      <div className={cx('flex items-center justify-between gap-2 border-b px-4 py-2.5', editing ? 'border-slate-200' : 'border-brand-100/70')}>
+        <span className="min-w-0">
+          <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-800">{last && <WandSparkles size={13} className="text-brand-600" />}{last ? 'Prefilled' : 'Setup'}</span>
+          {last && <span className="block whitespace-nowrap text-xs text-slate-500">From {fmtDate(last.performed_at)} calibration</span>}
+        </span>
+        <span>{!locked && (editing
+          ? <button type="button" onMouseDown={finish} onClick={() => onEdit(false)} className="flex items-center gap-1 rounded-md bg-brand-600 px-2.5 py-1 text-xs font-medium text-white shadow-sm hover:bg-brand-700"><CheckCircle2 size={13} />Done</button>
+          : <button type="button" onClick={() => onEdit(true)} className="text-xs font-medium text-brand-700 hover:underline">Modify</button>)}</span>
       </div>
+      {/* Same order as the certificate: what was set, condition, then direction & method */}
       <div className="divide-y divide-slate-100">
         {eq.equipment_type === 'crosshead' && row('Speed', withChange(dirs(plan.speed)))}
         {eq.equipment_type === 'crosshead' && row('Displacement', withChange(dirs(plan.displacement)))}
-        {tests && row(eq.equipment_type === 'load_cell' ? 'Direction' : 'Tests', withChange(tests))}
-      </div>
-      {eq.equipment_type !== 'extensometer' && gap}
-      <div className="divide-y divide-slate-100">
-        {eq.equipment_type === 'load_cell' && (() => {
-          const units = eq.units ?? ''
-          const cap = Number(eq.capacity)
-          const res = Number(cfg.resolution)
-          const pctFs = cfg.resolution && cap > 0 && res > 0 ? `${fmtNum((res / cap) * 100, 4)}% FS` : null
-          const lvf = lowestVerifiedForce(cfg.resolution)
-          return <>
-            {row('Verified capacity', editing
-              ? <span className="flex items-center gap-1.5"><ConfigInput value={cfg.verified_capacity} placeholder={eq.capacity ?? ''} onSave={(v) => setUnits({ verified_capacity: v || undefined })} />{units}</span>
-              : `${cfg.verified_capacity || eq.capacity || '—'} ${units}`)}
-            {row('Range', editing
-              ? <Choice value={cfg.range ?? 'full_scale'} options={[['full_scale', 'Full scale'], ['customer_requested', 'Customer requested']]} onChange={(v) => setUnits({ range: v as CalConfig['range'] })} />
-              : cfg.range === 'customer_requested' ? 'Customer requested' : 'Full scale')}
-            {row('Resolution', editing || needResolution
-              ? <span className="flex items-center gap-1.5"><ConfigInput value={cfg.resolution} placeholder="Enter" need onSave={(v) => setUnits({ resolution: v || undefined })} />{units}</span>
-              : cfg.resolution ? <span>{cfg.resolution} {units}{pctFs && <span className="ml-1 text-xs text-slate-400">({pctFs})</span>}</span> : <span className="text-slate-400">Not set</span>)}
-            {lvf !== null && row('Lowest verified force', (() => {
-              const warn = resolutionWarning(cfg.resolution, eq.capacity, cfg.verified_capacity)
-              return warn
-                ? <span className="flex flex-col items-end">
-                    <span className="flex items-center gap-1 font-medium text-amber-700"><AlertTriangle size={13} />{fmtNum(lvf, 4)} {units}</span>
-                    <span className="max-w-[190px] text-xs leading-snug text-amber-700">Above the capacity. Check the resolution.</span>
-                  </span>
-                : <span className="font-medium">{fmtNum(lvf, 4)} {units}</span>
-            })())}
-          </>
-        })()}
         {eq.equipment_type === 'crosshead' && row('Displacement units', editing
           ? <UnitSwitch value={lu} suffix="" onChange={(u) => setUnits({ length_units: u, speed_units: su })} />
           : lu)}
         {eq.equipment_type === 'crosshead' && row('Speed units', editing
           ? <UnitSwitch value={su} suffix="/min" onChange={(u) => setUnits({ speed_units: u })} />
           : `${su}/min`)}
-      </div>
-      {eq.equipment_type !== 'extensometer' && gap}
-      <div className="divide-y divide-slate-100">
+        {eq.equipment_type === 'load_cell' && (() => {
+          const units = eq.units ?? ''
+          const cap = Number(eq.capacity)
+          const res = Number(cfg.resolution)
+          const pctFs = cfg.resolution && cap > 0 && res > 0 ? `${fmtNum((res / cap) * 100, 4)}% FS` : null
+          return <>
+            {row('Verified capacity', editing
+              ? <span className="flex items-center gap-1.5"><ConfigInput compact value={cfg.verified_capacity} placeholder={eq.capacity ?? ''} onSave={(v) => setUnits({ verified_capacity: v || undefined })} />{units}</span>
+              : `${cfg.verified_capacity || eq.capacity || '—'} ${units}`)}
+            {row('Range', editing
+              ? <Choice value={cfg.range ?? 'full_scale'} options={[['full_scale', 'Full scale'], ['customer_requested', 'Customer requested']]} onChange={(v) => setUnits({ range: v as CalConfig['range'] })} />
+              : cfg.range === 'customer_requested' ? 'Customer requested' : 'Full scale')}
+            {needResolution && !editing
+              ? field('Resolution', <ConfigInput value={cfg.resolution} placeholder="e.g. 0.001" suffix={units} need onSave={(v) => setUnits({ resolution: v || undefined })} />, true)
+              : row(<>Resolution{pctFs && <span className="ml-1.5 text-xs font-normal text-slate-400">({pctFs})</span>}</>, editing ? <span className="flex items-center gap-1.5"><ConfigInput compact value={cfg.resolution} onSave={(v) => setUnits({ resolution: v || undefined })} />{units}</span> : cfg.resolution ? <span className="flex flex-col items-end">
+                  <span>{cfg.resolution} {units}</span>
+                  {resolutionWarning(cfg.resolution, eq.capacity, cfg.verified_capacity) && <span className="flex items-center gap-1 text-xs text-amber-700"><AlertTriangle size={12} />Looks too large for this capacity</span>}
+                </span> : <span className="text-slate-400">Not set</span>)}
+          </>
+        })()}
+        {eq.equipment_type === 'extensometer' && tests && row('Tests', tests)}
         {row('Tolerance (± %)', editing ? tolerance : `± ${tol}%`)}
-        {eq.equipment_type === 'load_cell' && row('Method', editing
-          ? <Choice value={cfg.method ?? 'ftf'} options={[['ftf', 'Follow'], ['stf', 'Set']]} onChange={(v) => setUnits({ method: v as CalConfig['method'] })} />
-          : cfg.method === 'stf' ? 'Set the force' : 'Follow the force')}
-        {row('Condition', (editing || !condition) && !locked
-          ? <ConditionPicker value={condition} onChange={setCondition} />
-          : <ConditionValue value={condition} />)}
       </div>
+      {gap}
+      <div className="divide-y divide-slate-100">
+        {!condition && !locked && !editing
+          ? field('Condition', <ConditionPicker value={condition} onChange={setCondition} />, true)
+          : row('Condition', editing && !locked ? <ConditionPicker compact value={condition} onChange={setCondition} /> : <ConditionValue value={condition} />)}
+      </div>
+      {eq.equipment_type === 'load_cell' && <>
+        {gap}
+        <div className="divide-y divide-slate-100">
+          {tests && row('Direction(s) verified', withChange(tests))}
+          {row('Load units', eq.units || '—')}
+          {row('Method', editing
+            ? <Choice value={cfg.method ?? 'ftf'} options={[['ftf', 'Follow'], ['stf', 'Set']]} onChange={(v) => setUnits({ method: v as CalConfig['method'] })} />
+            : cfg.method === 'stf' ? 'Set the force' : 'Follow the force')}
+        </div>
+      </>}
       {editing && !locked && (
         <div className="border-t border-slate-200 px-4 py-3">
-          <button type="button" onClick={() => onEdit(false)}
+          <button type="button" onMouseDown={finish} onClick={() => onEdit(false)}
             className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white shadow-sm hover:bg-brand-700">
             <CheckCircle2 size={15} />Done
           </button>
@@ -654,18 +680,35 @@ function SetupPanel({ eq, cfg, last, locked, editing, onEdit, onChangeTests, tol
   )
 }
 
-/** A blank field that still needs filling in: dashed brand outline with a soft glow. */
-const NEEDS = 'border-dashed border-brand-500/60 bg-white hover:border-brand-500 motion-safe:animate-needs'
+/** A blank field that still needs filling in: the normal box, brand outline and a soft glow. */
+const NEEDS = box.replace('border-slate-300 bg-slate-50', 'border-brand-500/60 bg-white') + ' motion-safe:animate-needs focus:animate-none'
 
-/** Small text box for a setup value; saves when you leave it. */
-function ConfigInput({ value, placeholder, need, onSave }: { value?: string; placeholder?: string; need?: boolean; onSave: (v: string) => void }) {
+/** The compact inline box used while changing setup values. */
+const SMALL_BOX = 'w-24 rounded-md border border-slate-300 bg-slate-50 px-2 py-1 text-right text-sm hover:border-slate-400 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20'
+
+/** Text box for a setup value; saves when you leave it. */
+function ConfigInput({ value, placeholder, need, suffix, compact, onSave }: { value?: string; placeholder?: string; need?: boolean; suffix?: string; compact?: boolean; onSave: (v: string) => void }) {
   const [v, setV] = useState(value ?? '')
   useEffect(() => setV(value ?? ''), [value])
+  const save = () => { if (v.trim() !== (value ?? '')) onSave(v.trim()) }
+  // A blank required field gets a Done button once something is typed
+  const showDone = need && !compact && v.trim() !== '' && v.trim() !== (value ?? '')
   return (
-    <input value={v} placeholder={placeholder} inputMode="decimal" onChange={(e) => setV(e.target.value)}
-      onBlur={() => { if (v.trim() !== (value ?? '')) onSave(v.trim()) }}
-      className={cx('w-24 rounded-md border px-2 py-1 text-right text-sm focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20',
-        v || !need ? 'border-slate-300 bg-slate-50 hover:border-slate-400' : cx(NEEDS, 'placeholder:text-brand-400 focus:animate-none focus:border-solid'))} />
+    <span className="flex items-center gap-2">
+      <span className="relative block flex-1">
+        <input value={v} placeholder={placeholder} inputMode="decimal" onChange={(e) => setV(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+          onBlur={save}
+          className={compact ? SMALL_BOX : cx(need && !v ? NEEDS : box, suffix && 'pr-12')} />
+        {suffix && <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-slate-500">{suffix}</span>}
+      </span>
+      {showDone && (
+        <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={save}
+          className="flex shrink-0 items-center gap-1 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white shadow-sm hover:bg-brand-700">
+          <CheckCircle2 size={14} />Done
+        </button>
+      )}
+    </span>
   )
 }
 
@@ -700,19 +743,21 @@ function ConditionValue({ value }: { value: string }) {
 }
 
 /** Condition dropdown with an icon for each choice. */
-function ConditionPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+function ConditionPicker({ value, compact, onChange }: { value: string; compact?: boolean; onChange: (v: string) => void }) {
   const [open, setOpen] = useState(false)
   return (
     <div className="relative">
       <button type="button" aria-label="Condition of equipment" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(!open)}
-        className={cx('flex items-center gap-1.5 rounded-md border px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/20', value ? 'border-slate-300 bg-slate-50 hover:border-slate-400 focus:border-brand-500' : NEEDS)}>
-        {value ? <ConditionValue value={value} /> : <span className="font-medium text-brand-700">Select</span>}
-        <ChevronDown size={13} className="text-slate-400" />
+        className={compact
+          ? 'flex items-center gap-1.5 rounded-md border border-slate-300 bg-slate-50 px-2 py-1 text-sm hover:border-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20'
+          : cx(value ? box : NEEDS, 'flex items-center justify-between gap-1.5 text-left')}>
+        {value ? <ConditionValue value={value} /> : <span className="text-slate-400">Choose condition…</span>}
+        <ChevronDown size={15} className="text-slate-400" />
       </button>
       {open && (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <ul role="listbox" className="absolute right-0 z-20 mt-1 w-52 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 text-left shadow-lg">
+          <ul role="listbox" className={cx("absolute z-20 mt-1 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 text-left shadow-lg", compact ? "right-0 w-52" : "inset-x-0")}>
             {EQUIPMENT_CONDITIONS.map((c) => (
               <li key={c.value} role="option" aria-selected={value === c.value}>
                 <button type="button" onClick={() => { onChange(c.value); setOpen(false) }}
@@ -731,9 +776,9 @@ function ConditionPicker({ value, onChange }: { value: string; onChange: (v: str
 const STEPS = ['Conditions', 'Data', 'Notes', 'Review']
 
 /** Step tabs (step-by-step layout): click any step to jump to it. */
-function Stepper({ step, onStep }: { step: number; onStep: (n: number) => void }) {
+function Stepper({ step, onStep, top }: { step: number; onStep: (n: number) => void; top?: boolean }) {
   return (
-    <div className="-mx-12 mt-6 flex items-stretch border-y border-slate-200 bg-slate-50 px-12 py-1.5">
+    <nav aria-label="Steps" className={cx('flex items-stretch border-slate-200 bg-slate-50 py-1.5', top ? 'mx-auto mb-4 max-w-6xl rounded-sm border px-1.5' : '-mx-12 mt-6 border-y px-12')}>
       {STEPS.map((label, i) => (
         <button
           key={label}
@@ -746,20 +791,13 @@ function Stepper({ step, onStep }: { step: number; onStep: (n: number) => void }
           {label}
         </button>
       ))}
-    </div>
+    </nav>
   )
 }
 
-/** Numbered heading for each part the technician fills in. */
-function Step({ n, title, hint, right, bare }: { n: number; title: string; hint?: string; right?: React.ReactNode; bare?: boolean }) {
-  if (bare) return <div id={`step-${n}`} className="mb-4 mt-6 flex min-h-2 scroll-mt-6 justify-end">{right}</div>
-  return (
-    <div id={`step-${n}`} className="mb-4 mt-10 flex scroll-mt-6 items-baseline gap-3 border-b border-slate-300 pb-2">
-      <h2 className="text-sm font-bold uppercase tracking-wider text-slate-900">{n}. {title}</h2>
-      {hint && <span className="text-xs text-slate-400">{hint}</span>}
-      {right && <span className="ml-auto">{right}</span>}
-    </div>
-  )
+/** Top of each step, under the tabs: spacing plus anything shown on the right. */
+function Step({ n, right }: { n: number; right?: React.ReactNode }) {
+  return <div id={`step-${n}`} className="mb-4 mt-6 flex min-h-2 justify-end">{right}</div>
 }
 
 function SheetCard({ section: s, rows, tol, locked }: { section: SectionDef; rows: Pt[]; tol: number; locked: boolean }) {

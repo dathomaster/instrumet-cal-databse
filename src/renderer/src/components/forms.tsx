@@ -1,4 +1,6 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { ClipboardPaste, FileSpreadsheet } from 'lucide-react'
+import { customerFromPastedText, customerFromSheet, type CustomerFromSheet } from '@/lib/sheetImport'
 import { useRows } from '@/lib/useRows'
 import { Button, Field, Input, Modal, Select, Textarea } from './ui'
 import { deleteRow, insertRow, pick, updateRow } from '@/lib/data'
@@ -86,7 +88,22 @@ const CUSTOMER_KEYS = ['name', 'address_line1', 'city', 'state', 'postal_code', 
 export function CustomerForm({ open, onClose, customer, onCreated, onDelete, deleteDetail }: { open: boolean; onClose: () => void; customer?: (Customer & { id: string }) | null; onCreated?: (id: string) => void; onDelete?: () => Promise<void>; deleteDetail?: string }) {
   const { me } = useMe()
   const { user } = useAuth()
-  const { v, bind } = useForm(CUSTOMER_KEYS, (customer ?? { location: 'Test Lab' }) as Values, open)
+  const { v, setV, bind } = useForm(CUSTOMER_KEYS, (customer ?? { location: 'Test Lab' }) as Values, open)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [sheetNote, setSheetNote] = useState<string | null>(null)
+  useEffect(() => { if (open) setSheetNote(null) }, [open])
+  function applyFound(found: CustomerFromSheet, from: string) {
+    const keys = Object.keys(found).filter((k) => found[k as keyof typeof found])
+    if (keys.length) setV((s) => ({ ...s, ...found }))
+    setSheetNote(keys.length ? `Filled in ${keys.length} field${keys.length === 1 ? '' : 's'} from ${from}. Check them before saving.` : `Couldn’t read customer details from ${from} yet.`)
+  }
+  async function fromSheet(file: File) { applyFound(await customerFromSheet(file), file.name) }
+  async function fromPaste() {
+    let text = ''
+    try { text = await navigator.clipboard.readText() } catch { /* clipboard not available */ }
+    if (!text.trim()) { setSheetNote('Nothing to paste. Copy the cells in your sheet first.'); return }
+    applyFound(await customerFromPastedText(text), 'what you copied')
+  }
   return (
     <FormModal
       open={open}
@@ -103,7 +120,27 @@ export function CustomerForm({ open, onClose, customer, onCreated, onDelete, del
         else onCreated?.(await insertRow('customers', { ...row, org_id: me!.org_id, created_by: user!.id }))
       }}
     >
-      <Field label="Company name *" className="col-span-2"><Input {...bind('name')} required autoFocus /></Field>
+      {/* Company name, with "Add from calibration sheet" on the right of its label */}
+      <div className="relative col-span-2">
+        <Field label="Company name *"><Input {...bind('name')} required autoFocus /></Field>
+        {!customer && (<>
+          <span className="absolute -top-1.5 right-0 flex gap-2">
+            <button type="button" onClick={() => void fromPaste()}
+              title="Copy the cells in your sheet, then click to fill in the details below"
+              className="inline-flex items-center gap-1.5 rounded-md border border-dashed border-slate-300 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-700 hover:border-brand-500 hover:bg-brand-50/50">
+              <ClipboardPaste size={13} className="text-slate-500" />Paste from sheet
+            </button>
+            <button type="button" onClick={() => fileRef.current?.click()}
+              title="Pick one of your Excel sheets to fill in the details below"
+              className="inline-flex items-center gap-1.5 rounded-md border border-dashed border-slate-300 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-700 hover:border-brand-500 hover:bg-brand-50/50">
+              <FileSpreadsheet size={13} className="text-emerald-600" />Add from calibration sheet
+            </button>
+          </span>
+          <input ref={fileRef} type="file" accept=".xlsx,.xlsm,.xls,.csv" hidden
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void fromSheet(f) }} />
+          {sheetNote && <p role="status" className="mt-1 text-xs text-slate-500">{sheetNote}</p>}
+        </>)}
+      </div>
       <Field label="Street" className="col-span-2"><Input {...bind('address_line1')} /></Field>
       <Field label="City"><Input {...bind('city')} /></Field>
       <div className="grid grid-cols-2 gap-4">

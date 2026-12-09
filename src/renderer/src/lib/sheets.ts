@@ -269,14 +269,31 @@ export function describeSetup(type: string | null | undefined, c: CalConfig): st
   return ''
 }
 
-/** The setup in words (direction, units, load cell range etc.), for the calibration
- *  page summary and the certificate header. */
-export function setupSummary(eq: { equipment_type?: string | null; capacity?: string | null; units?: string | null }, cfg: CalConfig): [string, string][] {
+type Eq = {
+  equipment_type?: string | null; model?: string | null; serial_number?: string | null; capacity?: string | null; units?: string | null
+  indicator_model?: string | null; indicator_serial?: string | null; gauge_length?: string | null; gauge_length_units?: string | null
+}
+export type DetailRow = [string, string | null | undefined]
+
+/** Equipment details in the order of the paper certificate:
+ *  machine & indicating device, then the device (locked, from the equipment record),
+ *  then what was set for this calibration, then direction & method.
+ *  Condition goes between `setup` and `procedure`. */
+export function equipmentDetails(eq: Eq, frame: Eq | null | undefined, cfg: CalConfig, tol: number):
+  { identity: DetailRow[][]; setup: DetailRow[]; procedure: DetailRow[] } {
   const dirs = (d: string[]) => d.length ? d.map((x, i) => i ? x : x[0].toUpperCase() + x.slice(1)).join(' & ') : 'Off'
+  const tolerance: DetailRow = ['Tolerance', `± ${tol}%`]
+  const machine = (m: Eq | null | undefined): DetailRow[] => m
+    ? [['Machine make / model', m.model], ['Machine SN', m.serial_number], ['Indicating device', m.indicator_model], ['Indicating device SN', m.indicator_serial]]
+    : []
   if (eq.equipment_type === 'crosshead') {
     const plan = crossheadPlan(cfg)
     const lu = cfg.length_units || 'in'
-    return [['Speed', dirs(plan.speed)], ['Displacement', dirs(plan.displacement)], ['Displacement units', lu], ['Speed units', `${cfg.speed_units || lu}/min`]]
+    return {
+      identity: [machine(eq)],
+      setup: [['Speed', dirs(plan.speed)], ['Displacement', dirs(plan.displacement)], ['Displacement units', lu], ['Speed units', `${cfg.speed_units || lu}/min`], tolerance],
+      procedure: []
+    }
   }
   if (eq.equipment_type === 'load_cell') {
     const units = eq.units ?? ''
@@ -284,14 +301,22 @@ export function setupSummary(eq: { equipment_type?: string | null; capacity?: st
     const res = Number(cfg.resolution)
     const pctFs = cfg.resolution && cap > 0 && res > 0 ? ` (${fmtNum((res / cap) * 100, 4)}% FS)` : ''
     const lvf = lowestVerifiedForce(cfg.resolution)
-    return [
-      ['Direction', describeSetup(eq.equipment_type, cfg) || '—'],
-      ['Verified capacity', `${cfg.verified_capacity || eq.capacity || '—'} ${units}`],
-      ['Range', cfg.range === 'customer_requested' ? 'Customer requested' : 'Full scale'],
-      ['Resolution', cfg.resolution ? `${cfg.resolution} ${units}${pctFs}` : '—'],
-      ['Lowest verified force', lvf !== null ? `${fmtNum(lvf, 4)} ${units}` : '—']
-    ]
+    return {
+      identity: [machine(frame), [['Load cell model', eq.model], ['Load cell SN', eq.serial_number], ['Fullscale capacity', eq.capacity ? `${eq.capacity} ${units}` : null]]],
+      setup: [
+        ['Verified capacity', `${cfg.verified_capacity || eq.capacity || '—'} ${units}`],
+        ['Range', cfg.range === 'customer_requested' ? 'Customer requested' : 'Full scale'],
+        ['Resolution', cfg.resolution ? `${cfg.resolution} ${units}${pctFs}` : null],
+        ['Lowest verified force', lvf !== null ? `${fmtNum(lvf, 4)} ${units}` : null],
+        tolerance
+      ],
+      procedure: [['Direction(s) verified', describeSetup(eq.equipment_type, cfg) || null], ['Load units', eq.units], ['Method', cfg.method === 'stf' ? 'Set the force' : 'Follow the force']]
+    }
   }
   const tests = describeSetup(eq.equipment_type, cfg)
-  return tests ? [['Tests', tests]] : []
+  return {
+    identity: [[['Model', eq.model], ['SN', eq.serial_number], ['Gauge length', eq.gauge_length ? `${eq.gauge_length} ${eq.gauge_length_units ?? ''}` : null]]],
+    setup: [...(tests ? [['Tests', tests] as DetailRow] : []), tolerance],
+    procedure: []
+  }
 }

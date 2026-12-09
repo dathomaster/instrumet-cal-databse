@@ -4,16 +4,16 @@ import { ChevronLeft, Download, Printer } from 'lucide-react'
 import { useRows } from '@/lib/useRows'
 import { Button, cx } from '@/components/ui'
 import { desktop } from '@/lib/desktop'
-import { fmtDate, joinNonEmpty, num } from '@/lib/format'
+import { addDays, dateOnly, fmtDate, joinNonEmpty, num, todayISO } from '@/lib/format'
 import { sectionsOf, type StandardSnapshot } from '@/lib/calibrationActions'
-import { DEFAULT_TOLERANCE_PCT, PROCEDURE, evaluateRow, fmtNum, fmtPct, parseConfig, setupSummary, typeLabel, withinTolerance, conditionLabel } from '@/lib/sheets'
+import { DEFAULT_TOLERANCE_PCT, PROCEDURE, evaluateRow, fmtNum, fmtPct, parseConfig, equipmentDetails, withinTolerance, conditionLabel } from '@/lib/sheets'
 import type { Calibration, CalibrationPoint, Customer, Equipment, ReferenceStandard, Visit } from '@/powersync/AppSchema'
 import { TechnicianPhoto } from '@/components/Avatar'
 
 const pf = (ok: boolean | null) => (ok === null ? '' : ok ? 'Pass' : 'Fail')
 
 /** The certificate. With `calId` + `thumbnail` it renders just the page (used as the live preview on the calibration screen). */
-export function Certificate({ calId, thumbnail }: { calId?: string; thumbnail?: boolean } = {}) {
+export function Certificate({ calId, thumbnail, embedded }: { calId?: string; thumbnail?: boolean; embedded?: boolean } = {}) {
   const params = useParams()
   const id = calId ?? params.id ?? ''
   const nav = useNavigate()
@@ -42,31 +42,16 @@ export function Certificate({ calId, thumbnail }: { calId?: string; thumbnail?: 
 
   const cfg = parseConfig(cal.config)
   const tu = cal.temperature_units === 'C' ? 'C' : 'F'
-  // Equipment details in groups, like the paper certificate: machine, device, setup, acceptance
+  // Equipment details in the order of the paper certificate
   type Rows = [string, string | null | undefined][]
-  const equipmentGroups: Rows[] = ((eq.equipment_type === 'crosshead'
-    ? [
-        [['Machine model', eq.model], ['Machine SN', eq.serial_number], ['Indicating device', eq.indicator_model], ['Indicating device SN', eq.indicator_serial]]
-      ]
-    : eq.equipment_type === 'load_cell'
-      ? [
-          [['Test frame', frame?.model], ['Test frame SN', frame?.serial_number], ['Indicating device', frame?.indicator_model], ['Indicating device SN', frame?.indicator_serial]],
-          [['Load cell model', eq.model], ['Load cell SN', eq.serial_number], ['Fullscale capacity', eq.capacity ? `${eq.capacity} ${eq.units ?? ''}` : null], ['Load units', eq.units]]
-        ]
-      : [
-          [['Device model', eq.model], ['Device SN', eq.serial_number], ['Gauge length', eq.gauge_length ? `${eq.gauge_length} ${eq.gauge_length_units ?? ''}` : null]]
-        ]
-  ) as Rows[]).map((g) => g.filter(([, v]) => v !== undefined)).filter((g) => g.length)
+  const det = equipmentDetails(eq, frame, cfg, tol)
+  const equipmentGroups: Rows[] = [...det.identity, det.setup, [['Equipment condition', conditionLabel(cal.equipment_condition)] as Rows[number]], det.procedure]
+    .map((g) => g.filter(([, v]) => v !== undefined)).filter((g) => g.length)
   const calibrationRows: Rows = [
     ['Date of calibration', fmtDate(cal.performed_at)],
-    ['Due date', fmtDate(cal.due_at)],
+    // Drafts: the automatic due date (date performed + the equipment's interval), as on the calibration page
+    ['Due date', fmtDate(cal.due_at || (Number(eq.calibration_interval_days) ? addDays(dateOnly(cal.performed_at) || todayISO(), Number(eq.calibration_interval_days)) : null))],
     ['Calibrated by', cal.technician_name]
-  ]
-  const setupRows: Rows = [
-    ...setupSummary(eq, cfg),
-    ['Required tolerance', `± ${tol}%`],
-    ...(eq.equipment_type === 'load_cell' ? [['Method', cfg.method === 'stf' ? 'Set the force' : 'Follow the force'] as [string, string]] : []),
-    ['Equipment condition', conditionLabel(cal.equipment_condition)]
   ]
   const kvTable = (groups: Rows[]) => (
     <table className="w-full"><tbody>
@@ -80,7 +65,10 @@ export function Certificate({ calId, thumbnail }: { calId?: string; thumbnail?: 
   )
 
   const page = (
-  <div className={cx('relative bg-white p-10 text-[13px] text-slate-800', thumbnail ? 'w-[8.5in]' : 'print-page mx-auto max-w-[8.5in] rounded-xl border border-slate-200 shadow-sm')}>
+  <div className={cx('relative bg-white p-10 text-[13px] text-slate-800', thumbnail ? 'w-[8.5in]' : cx('print-page mx-auto max-w-[8.5in]', embedded
+    // Sheet of paper: a tight contact shadow plus a soft, wide one underneath
+    ? 'rounded-[2px] shadow-[0_0_1px_rgba(15,23,42,0.08),0_2px_4px_rgba(15,23,42,0.04),0_12px_24px_-8px_rgba(15,23,42,0.14),0_32px_56px_-28px_rgba(15,23,42,0.22)]'
+    : 'rounded-xl border border-slate-200 shadow-sm'))}>
     {cal.status !== 'completed' && <div className="pointer-events-none absolute inset-0 flex -rotate-12 items-center justify-center text-8xl font-bold text-slate-100">DRAFT</div>}
     <div className="relative">
       <div className="flex items-start justify-between border-b-2 border-slate-800 pb-4">
@@ -100,12 +88,8 @@ export function Certificate({ calId, thumbnail }: { calId?: string; thumbnail?: 
       <div className="mt-5 grid grid-cols-2 gap-8">
         <div className="space-y-5">
         <section>
-          <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{typeLabel(eq.equipment_type)}</h3>
+          <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Equipment</h3>
           {kvTable(equipmentGroups)}
-        </section>
-        <section>
-          <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Setup</h3>
-          {kvTable([setupRows])}
         </section>
         </div>
         <div className="space-y-5">
@@ -187,7 +171,7 @@ export function Certificate({ calId, thumbnail }: { calId?: string; thumbnail?: 
     </div>
   </div>
   )
-  if (thumbnail) return page
+  if (thumbnail || embedded) return page
 
   return (
     <div>

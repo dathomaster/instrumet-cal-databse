@@ -9,7 +9,7 @@ type Common = { table: string; rowId: string; field: string; value: string | num
  * (PowerSync syncs it). While not focused it follows the live value, so an edit
  * made by another technician appears immediately.
  */
-function useAutoSave({ table, rowId, field, value, required }: Common) {
+function useAutoSave({ table, rowId, field, value, required, immediate }: Common & { immediate?: boolean }) {
   const remote = value === null || value === undefined ? '' : String(value)
   const [v, setV] = useState(remote)
   const focused = useRef(false)
@@ -22,7 +22,17 @@ function useAutoSave({ table, rowId, field, value, required }: Common) {
   }, [remote])
   return {
     value: v,
-    onChange: (e: { target: { value: string } }) => setV(e.target.value),
+    onChange: (e: { target: { value: string } }) => {
+      const next = e.target.value
+      setV(next)
+      // Date pickers: a picked date is final, so save it right away instead of
+      // waiting for the field to lose focus (the browser gives '' while half-typed).
+      if (immediate && next !== '' && next !== atFocus.current) {
+        const prev = atFocus.current
+        atFocus.current = next
+        void updateRow(table, rowId, { [field]: next }, { [field]: prev })
+      }
+    },
     onFocus: () => {
       focused.current = true
       atFocus.current = v
@@ -45,12 +55,12 @@ function useAutoSave({ table, rowId, field, value, required }: Common) {
 const base = 'w-full rounded-md border border-transparent bg-transparent px-2 py-1.5 text-sm hover:border-slate-200 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 disabled:hover:border-transparent disabled:text-slate-700'
 
 // A clear input box that stands out on a white page
-const box = 'w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.08)] hover:border-slate-400 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 disabled:bg-slate-100 disabled:text-slate-600 disabled:hover:border-slate-300'
+export const box = 'w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.08)] hover:border-slate-400 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 disabled:bg-slate-100 disabled:text-slate-600 disabled:hover:border-slate-300'
 
 // Fill-in-the-blank look for document-style pages: just a line to write on
 
 export function AutoInput({ table, rowId, field, value, required, className, boxed, ...props }: Common & { boxed?: boolean } & Omit<InputHTMLAttributes<HTMLInputElement>, 'value'>) {
-  const bind = useAutoSave({ table, rowId, field, value, required })
+  const bind = useAutoSave({ table, rowId, field, value, required, immediate: props.type === 'date' })
   return (
     <input
       {...props}

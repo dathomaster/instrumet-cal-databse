@@ -7,7 +7,7 @@ import { db } from '@/powersync/db'
 import { Layout } from '@/components/Layout'
 import { Button } from '@/components/ui'
 import { Login } from '@/pages/Login'
-import { Dashboard } from '@/pages/Dashboard'
+// Dashboard (pages/Dashboard.tsx) is hidden for now; '/' opens All visits
 import { Customers } from '@/pages/Customers'
 import { CustomerDetail } from '@/pages/CustomerDetail'
 import { EquipmentList } from '@/pages/EquipmentList'
@@ -66,7 +66,7 @@ function Gate() {
   return (
     <Routes>
       <Route element={<Layout />}>
-        <Route index element={<Dashboard />} />
+        <Route index element={<Navigate to="/visits" replace />} />
         <Route path="new-visit" element={<CustomerPicker />} />
         <Route path="visits" element={<Visits />} />
         <Route path="visits/:id" element={<VisitDetail />} />

@@ -35,4 +35,12 @@ jobs:
           [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "Tag ${GITHUB_REF_NAME} != package.json v$v"; exit 1; }
       - run: npx tsc --noEmit -p tsconfig.json
       - run: npx electron-vite build
+      # Create the release once up front (as a draft): electron-builder uploads files in
+      # parallel and, without this, each upload could create its own duplicate release.
+      - name: Create draft release
+        shell: bash
+        run: gh release create "$GITHUB_REF_NAME" --draft --title "${GITHUB_REF_NAME#v}" --notes "" -R "$GITHUB_REPOSITORY"
       - run: npx electron-builder --win --publish always
+      - name: Publish release
+        shell: bash
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest -R "$GITHUB_REPOSITORY"

@@ -5,6 +5,8 @@ export interface DesktopBridge {
   printToPDF: (name: string) => Promise<{ ok: boolean; filePath?: string }>
   installUpdate: () => Promise<void>
   saveTextFile: (suggestedName: string, content: string) => Promise<{ ok: boolean; filePath?: string }>
+  onAppClosing: (cb: () => void) => void
+  dbClosed: () => void
   onUpdateReady: (cb: (version: string) => void) => () => void
 }
 

@@ -57,6 +57,24 @@ function createWindow(): void {
   })
   win.once('ready-to-show', () => win.show())
 
+  // Let the window close its local database before it goes away. On Windows a
+  // database left open can stay locked for a minute or two, so the next launch
+  // can't open it. Gives up waiting after 3 seconds.
+  let closing = false
+  win.on('close', (e) => {
+    if (closing) return
+    e.preventDefault()
+    closing = true
+    const done = () => {
+      ipcMain.removeListener('db-closed', onClosed)
+      if (!win.isDestroyed()) win.destroy()
+    }
+    const onClosed = (ev: Electron.IpcMainEvent) => { if (ev.sender === win.webContents) done() }
+    ipcMain.on('db-closed', onClosed)
+    setTimeout(done, 3000)
+    win.webContents.send('app-closing')
+  })
+
   // Open external links in the user's browser, never inside the app.
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) shell.openExternal(url)
